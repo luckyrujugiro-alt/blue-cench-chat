@@ -1,0 +1,69 @@
+import { render } from 'preact';
+import { useState } from 'preact/hooks';
+import { initApi, restoreSession, forget } from './api.js';
+import { app, bus, useBus, applyTheme, startRouter, closeAllOverlays, toast } from './state.js';
+import { Mark, GradientDefs } from './ui/common.jsx';
+import { OverlayHost } from './ui/overlays.jsx';
+import { AuthPage } from './ui/auth.jsx';
+import { CallHost } from './ui/callui.jsx';
+import { CallCard } from './ui/nearbycall.jsx';
+import { nearby, hasNative } from './nearby/host.js';
+import { Shell } from './ui/app.jsx';
+import { Toasts } from './ui/toasts.jsx';
+
+function Splash() { return <div class="splash"><GradientDefs /><Mark size={84} glow /></div>; }
+function Offline({ retry }) {
+  return (
+    <div class="splash">
+      <GradientDefs />
+      <Mark size={84} glow />
+      <h1>Cannot reach Blue Cench</h1>
+      <p>Check your internet connection. If you run the server yourself, check that it is still running.</p>
+      <button type="button" class="btn primary" onClick={retry}>Try again</button>
+    </div>
+  );
+}
+function Root() {
+  const [authed, setAuthed] = useState(!!app.me);
+  useBus('authed', () => { setAuthed(true); if (hasNative()) nearby().catch(() => {}); });
+  useBus('loggedout', () => {
+    closeAllOverlays();
+    history.replaceState(null, '', '#/');
+    setAuthed(false);
+  });
+  useBus('expired', () => {
+    if (!app.me) return;
+    forget();
+    toast('Your session ended. Please log in again.', 'error');
+    bus.emit('loggedout');
+  });
+  return (
+    <>
+      {authed ? <Shell /> : <AuthPage />}
+      {authed && <CallHost />}
+      {hasNative() && <CallCard />}
+      <OverlayHost />
+      <Toasts />
+    </>
+  );
+}
+
+const root = document.getElementById('app');
+async function boot() {
+  applyTheme();
+  render(<Splash />, root);
+  try {
+    const p = initApi();
+    p.catch(() => {});
+    await restoreSession();
+    if (!app.me) await p;
+  } catch (e) {
+    render(<Offline retry={boot} />, root);
+    return;
+  }
+  startRouter();
+  render(<Root />, root);
+  if (hasNative() && app.me) nearby().catch(() => {});
+}
+boot();
+if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('/sw.js').catch(() => {});

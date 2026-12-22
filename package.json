@@ -1,0 +1,29 @@
+{
+  "name": "blue-cench",
+  "version": "3.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node server/index.js",
+    "build": "node scripts/build.mjs",
+    "migrate": "node server/migrate.js",
+    "test": "node --test test/api.test.mjs"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "^0.6.4",
+    "ioredis": "^6.2.0",
+    "nodemailer": "^11.1.0",
+    "pg": "^8.23.1",
+    "preact": "^11.3.0",
+    "selfsigned": "^5.5.0",
+    "web-push": "^4.0.0",
+    "ws": "^8.23.4"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "qrcode-generator": "^2.0.4"
+  }
+}

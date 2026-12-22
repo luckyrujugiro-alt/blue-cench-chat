@@ -1,0 +1,220 @@
+import { q, one, tx } from '../db.js';
+import { emit } from '../hub.js';
+import { mailOn, sendMail } from '../mail.js';
+import { AppError, bad, forbidden, notFound, rid, sha, secret, hashPassword, checkPassword, clean, limit, DAY } from '../util.js';
+import { claimMedia, pushKey, PUSH_HOSTS, notify, unnotify } from './shared.js';
+import { leaveAllGroups } from './chat.js';
+
+export const SESSION_TTL = 60 * DAY;
+export const USERNAME = /^(?!.*\.\.)[a-z0-9][a-z0-9._]{1,28}[a-z0-9]$/;
+const RESERVED = new Set(['admin', 'administrator', 'root', 'support', 'help', 'api', 'system', 'null', 'undefined', 'settings', 'founder', 'bluecench', 'blue.cench']);
+const uname = (s) => String(s || '').trim().toLowerCase().replace(/^@/, '');
+const email = (s) => { s = String(s || '').trim().toLowerCase(); if (s && (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(s) || s.length > 200)) throw bad('That email address does not look right.'); return s || null; };
+const pwOk = (p) => { if (typeof p !== 'string' || p.length < 8 || p.length > 200) throw bad('Your password needs at least 8 characters.'); return p; };
+const taken = (e) => { if (/users_username_key/.test(e.message)) return new AppError('conflict', 'That username is not available.'); if (/users_email_key/.test(e.message)) return new AppError('conflict', 'That email address is already used by another account.'); return e; };
+export const PREFS = { lastSeen: 'all', receipts: true, whoMessage: 'all', whoCall: 'all', whoGroup: 'all', discoverable: true, sound: 'chime', alerts: { likes: true, comments: true, follows: true, stories: true, groups: true } };
+
+export async function meView(uid) {
+  const u = await one(`select u.*, (select count(*)::int from posts where user_id = u.id) posts from users u where id = $1`, [uid]);
+  return {
+    id: u.id, username: u.username, name: u.name, avatar: u.avatar, verified: u.verified, private: u.private, bio: u.bio, website: u.website, cover: u.cover, kind: u.kind, biz: u.biz,
+    email: u.email, emailOk: u.email_ok, role: u.role, admin: u.role !== 'user', prefs: { ...PREFS, ...u.prefs }, codesLeft: u.recovery.length,
+    posts: u.posts, followers: u.followers, following: u.following, joined: u.created_at,
+  };
+}
+async function session(ctx, uid) {
+  const token = secret();
+  await q('insert into sessions (id, user_id, at, last_at, ua, ip) values ($1,$2,$3,$3,$4,$5)', [sha(token), uid, Date.now(), clean(ctx.ua, 200, true), ctx.ip]);
+  ctx.setCookie(token);
+}
+async function newCodes(uid) {
+  const codes = Array.from({ length: 8 }, () => rid(10).replace(/^(.{5})/, '$1-'));
+  await q('update users set recovery = $2 where id = $1', [uid, JSON.stringify(codes.map((c) => sha(uid + c)))]);
+  return codes;
+}
+async function verifyMail(ctx, u) {
+  if (!u.email || !mailOn()) return false;
+  const t = secret(24);
+  await q('insert into tokens values ($1,$2,$3,$4)', [sha(t), u.id, 'verify', Date.now() + 2 * DAY]);
+  await sendMail(u.email, 'Confirm your email for Blue Cench', `Hello ${u.name},\n\nOpen this link to confirm your email address:\n${ctx.origin}/#/verify/${t}\n\nIt works for 2 days. If you did not create a Blue Cench account, ignore this message.`);
+  return true;
+}
+const mine = async (ctx, pw) => {
+  await limit('pw:' + ctx.uid, 8, 600000);
+  const u = await one('select * from users where id = $1', [ctx.uid]);
+  if (!(await checkPassword(pw, u.pass))) throw bad('Your current password is wrong.');
+  return u;
+};
+
+export const open = {
+  async ping() {
+    return { app: 'blue-cench', version: 2, firstRun: !(await one('select 1 from users limit 1')), mail: mailOn(), push: pushKey() };
+  },
+  async signup(ctx, a) {
+    await limit('signup:' + ctx.ip, 20, 3600000);
+    const first = !(await one('select 1 from users limit 1'));
+    // The first account becomes the founder, so a stranger must not be able to take it on a public address.
+    if (first && !ctx.local && a.setupCode !== process.env.SETUP_CODE_NOW) throw forbidden('This is the first account, which becomes the founder. Enter the setup code shown in the server window.');
+    const username = uname(a.username), name = clean(a.name, 50, true) || username;
+    if (!USERNAME.test(username)) throw bad('Usernames have 3 to 30 characters: letters, numbers, dots and underscores.');
+    if (RESERVED.has(username) && !first) throw new AppError('conflict', 'That username is not available.');
+    const pass = await hashPassword(pwOk(a.password)), id = rid();
+    try {
+      await q('insert into users (id, username, name, email, pass, role, verified, created_at, last_seen) values ($1,$2,$3,$4,$5,$6,$7,$8,$8)', [id, username, name, email(a.email), pass, first ? 'founder' : 'user', first, Date.now()]);
+    } catch (e) { throw taken(e); }
+    const codes = await newCodes(id);
+    await session(ctx, id);
+    await verifyMail(ctx, await one('select * from users where id = $1', [id])).catch((e) => console.error('mail:', e.message));
+    return { me: await meView(id), codes };
+  },
+  async login(ctx, a) {
+    const who = uname(a.username);
+    await limit('login:' + ctx.ip + ':' + who, 8, 600000);
+    await limit('login:' + ctx.ip, 60, 600000);
+    const u = await one('select * from users where username = $1 or (email = $1 and email_ok)', [who]);
+    if (!(await checkPassword(a.password, u?.pass)) || !u) throw new AppError('unauthorized', 'Wrong username or password.');
+    if (u.banned) throw forbidden('This account has been suspended.');
+    await session(ctx, u.id);
+    return { me: await meView(u.id) };
+  },
+  // Same answer whether or not the account exists, so nobody can test which emails are registered.
+  async forgot(ctx, a) {
+    await limit('forgot:' + ctx.ip, 5, 3600000);
+    if (!mailOn()) return { mail: false };
+    const who = uname(a.username), u = await one('select * from users where (username = $1 or email = $1) and email_ok', [who]);
+    if (u) {
+      const t = secret(24);
+      await q('insert into tokens values ($1,$2,$3,$4)', [sha(t), u.id, 'reset', Date.now() + 3600000]);
+      sendMail(u.email, 'Reset your Blue Cench password', `Hello ${u.name},\n\nOpen this link to choose a new password:\n${ctx.origin}/#/reset/${t}\n\nIt works for 1 hour. If you did not ask for this, ignore this message.`).catch((e) => console.error('mail:', e.message));
+    }
+    return { mail: true };
+  },
+  async resetPassword(ctx, a) {
+    await limit('reset:' + ctx.ip, 10, 3600000);
+    const pass = await hashPassword(pwOk(a.password));
+    let u;
+    if (a.token) {
+      const t = await one(`delete from tokens where id = $1 and kind = 'reset' returning *`, [sha(a.token)]);
+      if (!t || t.expires < Date.now()) throw bad('That reset link has expired. Ask for a new one.');
+      u = await one('select * from users where id = $1', [t.user_id]);
+    } else {
+      u = await one('select * from users where username = $1', [uname(a.username)]);
+      const h = u && sha(u.id + String(a.code || '').trim().toLowerCase());
+      if (!u || !u.recovery.includes(h)) throw bad('That username and recovery code do not match.');
+      await q('update users set recovery = recovery - $2::text where id = $1', [u.id, h]);
+    }
+    if (u.banned) throw forbidden('This account has been suspended.');
+    await q('update users set pass = $2 where id = $1', [u.id, pass]);
+    await q('delete from sessions where user_id = $1', [u.id]);
+    emit(u.id, { t: 'logout', sid: '*' });
+    await session(ctx, u.id);
+    return { me: await meView(u.id) };
+  },
+  async verifyEmail(ctx, { token }) {
+    await limit('verify:' + ctx.ip, 20, 3600000);
+    const t = await one(`delete from tokens where id = $1 and kind = 'verify' returning *`, [sha(token)]);
+    if (!t || t.expires < Date.now()) throw bad('That link has expired. Ask for a new one in Settings.');
+    await q('update users set email_ok = true where id = $1', [t.user_id]);
+    return { ok: true };
+  },
+};
+
+export const methods = {
+  me: (ctx) => meView(ctx.uid),
+  async logout(ctx) {
+    await q('delete from sessions where id = $1', [ctx.sid]);
+    emit(ctx.uid, { t: 'logout', sid: ctx.sid });
+    ctx.setCookie('');
+    return { ok: true };
+  },
+  async sessions(ctx) {
+    const r = await q('select id, at, last_at, ua, ip from sessions where user_id = $1 order by last_at desc', [ctx.uid]);
+    return { items: r.map((s) => ({ ...s, id: s.id.slice(0, 16), current: s.id === ctx.sid })) };
+  },
+  async endSession(ctx, { id }) {
+    const r = await q('delete from sessions where user_id = $1 and left(id, 16) = $2 and id <> $3 returning id', [ctx.uid, String(id), ctx.sid]);
+    for (const s of r) emit(ctx.uid, { t: 'logout', sid: s.id });
+    return { ok: true };
+  },
+  async updateProfile(ctx, a) {
+    const p = {};
+    if ('name' in a && !(p.name = clean(a.name, 50, true))) throw bad('Please enter a name.');
+    if ('username' in a) {
+      p.username = uname(a.username);
+      if (!USERNAME.test(p.username)) throw bad('Usernames have 3 to 30 characters: letters, numbers, dots and underscores.');
+      if (RESERVED.has(p.username) && p.username !== ctx.user.username && ctx.user.role !== 'founder') throw new AppError('conflict', 'That username is not available.');
+    }
+    if ('bio' in a) p.bio = clean(a.bio, 150);
+    if ('website' in a) { p.website = clean(a.website, 100, true); if (p.website && !/^https?:\/\/[^\s]+$/i.test(p.website)) throw bad('The website must start with http:// or https://'); }
+    if ('avatar' in a) p.avatar = a.avatar === null ? null : (await claimMedia(ctx.uid, [{ id: a.avatar }], 1, 'public', ['image']))[0].id;
+    if ('cover' in a) p.cover = a.cover === null ? null : (await claimMedia(ctx.uid, [{ id: a.cover }], 1, 'public', ['image']))[0].id;
+    if ('private' in a) p.private = !!a.private;
+    const keys = Object.keys(p);
+    if (keys.length) try { await q(`update users set ${keys.map((k, i) => `${k} = $${i + 2}`).join(', ')} where id = $1`, [ctx.uid, ...keys.map((k) => p[k])]); } catch (e) { throw taken(e); }
+    if (ctx.user.private && p.private === false) {
+      const w = await q(`update follows set status = 'ok' where b = $1 and status = 'pending' returning a`, [ctx.uid]);
+      if (w.length) await q(`update users u set following = (select count(*) from follows where a = u.id and status = 'ok') where id = any($1::text[])`, [w.map((x) => x.a)]);
+      await q(`update users set followers = (select count(*) from follows where b = $1 and status = 'ok') where id = $1`, [ctx.uid]);
+      for (const f of w) { await unnotify('r:' + f.a + ':' + ctx.uid); await notify(f.a, ctx.uid, 'accept', { key: 'a:' + ctx.uid + ':' + f.a }); }
+    }
+    return meView(ctx.uid);
+  },
+  async setPrefs(ctx, a) {
+    const cur = { ...PREFS, ...ctx.user.prefs };
+    const choice = { lastSeen: ['all', 'none'], whoMessage: ['all', 'following'], whoCall: ['all', 'following'], whoGroup: ['all', 'following'], sound: ['chime', 'pop', 'drop', 'off'] };
+    for (const [k, v] of Object.entries(a)) {
+      if (choice[k]?.includes(v)) cur[k] = v;
+      else if (k === 'alerts' && v && typeof v === 'object') { cur.alerts = { ...PREFS.alerts, ...cur.alerts }; for (const x of Object.keys(PREFS.alerts)) if (x in v) cur.alerts[x] = !!v[x]; }
+      else if (['receipts', 'discoverable'].includes(k)) cur[k] = !!v;
+    }
+    await q('update users set prefs = $2 where id = $1', [ctx.uid, JSON.stringify(cur)]);
+    return meView(ctx.uid);
+  },
+  async changePassword(ctx, { oldPassword, newPassword }) {
+    pwOk(newPassword);
+    await mine(ctx, oldPassword);
+    await q('update users set pass = $2 where id = $1', [ctx.uid, await hashPassword(newPassword)]);
+    for (const s of await q('delete from sessions where user_id = $1 and id <> $2 returning id', [ctx.uid, ctx.sid])) emit(ctx.uid, { t: 'logout', sid: s.id });
+    return { ok: true };
+  },
+  async recoveryCodes(ctx, { password }) { await mine(ctx, password); return { codes: await newCodes(ctx.uid) }; },
+  async setEmail(ctx, a) {
+    await mine(ctx, a.password);
+    try { await q('update users set email = $2, email_ok = false where id = $1', [ctx.uid, email(a.email)]); } catch (e) { throw taken(e); }
+    let sent = false;
+    try { sent = await verifyMail(ctx, await one('select * from users where id = $1', [ctx.uid])); } catch (e) { console.error('mail:', e.message); }
+    return { me: await meView(ctx.uid), sent };
+  },
+  async deleteAccount(ctx, { password }) {
+    const u = await mine(ctx, password);
+    if (u.role === 'founder' && (await one(`select count(*)::int n from users where role = 'founder'`)).n === 1 && (await one('select count(*)::int n from users')).n > 1) throw forbidden('You are the only founder. Make another account a founder first.');
+    await removeUser(ctx.uid);
+    ctx.setCookie('');
+    return { ok: true };
+  },
+  async pushOn(ctx, { sub }) {
+    let host = '';
+    try { const u = new URL(sub.endpoint); if (u.protocol === 'https:') host = u.hostname; } catch {}
+    if (!PUSH_HOSTS.test(host) || !sub.keys?.p256dh || !sub.keys?.auth) throw bad('This browser gave a push address we do not support.');
+    await q('insert into push_subs values ($1,$2,$3,$4) on conflict (endpoint) do update set user_id = excluded.user_id, sub = excluded.sub', [sub.endpoint.slice(0, 600), ctx.uid, JSON.stringify({ endpoint: sub.endpoint, keys: { p256dh: String(sub.keys.p256dh), auth: String(sub.keys.auth) } }), Date.now()]);
+    return { ok: true };
+  },
+  async pushOff(ctx, { endpoint }) { await q('delete from push_subs where endpoint = $1 and user_id = $2', [String(endpoint), ctx.uid]); return { ok: true }; },
+};
+
+export async function removeUser(uid) {
+  await leaveAllGroups(uid);
+  await tx(async (t) => {
+    await t.q(`update users u set followers = greatest(0, followers - 1) where exists (select 1 from follows where a = $1 and b = u.id and status = 'ok')`, [uid]);
+    await t.q(`update users u set following = greatest(0, following - 1) where exists (select 1 from follows where b = $1 and a = u.id and status = 'ok')`, [uid]);
+    await t.q('update posts p set like_count = greatest(0, like_count - 1) where exists (select 1 from post_likes where user_id = $1 and post_id = p.id)', [uid]);
+    await t.q('update comments c set like_count = greatest(0, like_count - 1) where exists (select 1 from comment_likes where user_id = $1 and comment_id = c.id)', [uid]);
+    const ps = await t.q('select distinct post_id from comments where user_id = $1', [uid]);
+    await t.q(`delete from convs where kind = 'dm' and dm_key like '%' || $1 || '%'`, [uid]);
+    await t.q('delete from messages where from_id = $1', [uid]);
+    await t.q('delete from users where id = $1', [uid]);
+    await t.q('update posts p set comment_count = (select count(*) from comments where post_id = p.id) where id = any($1::text[])', [ps.map((x) => x.post_id)]);
+  });
+  emit(uid, { t: 'logout', sid: '*' });
+}
+export { notFound };

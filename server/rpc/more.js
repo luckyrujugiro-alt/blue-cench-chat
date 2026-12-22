@@ -1,0 +1,142 @@
+// Business pages, promotions, statistics, achievements and announcements.
+import { q, one } from '../db.js';
+import { emit } from '../hub.js';
+import { bad, notFound, forbidden, rid, clean, likeEsc, limit, DAY } from '../util.js';
+import { CARD, VIS, NOBLOCK, audit, notify } from './shared.js';
+import { picture } from './posts.js';
+
+const today = () => Math.floor(Date.now() / DAY);
+const url = (s, what) => { s = clean(s, 200, true); if (s && !/^https?:\/\/[^\s]+$/i.test(s)) throw bad(`The ${what} must start with http:// or https://`); return s; };
+const PROD = `jsonb_build_object('id', p.id, 'title', p.title, 'about', p.about, 'price', p.price, 'link', p.link, 'media', p.media, 'at', p.at, 'active', p.active, 'owner', ${CARD('u')} || jsonb_build_object('biz', u.biz)) v`;
+const boss = (ctx) => { if (ctx.user.role !== 'founder') throw forbidden('Only the founder can do that.'); };
+const biz = (ctx) => { if (ctx.user.kind !== 'business') throw forbidden('Turn on a business page in Settings first.'); };
+
+// ---------- achievements: always worked out from the database, never sent by the app ----------
+export const BADGES = [
+  { key: 'f10', title: 'First circle', text: 'Reach 10 followers', goal: 10, of: 'followers' }, { key: 'f50', title: 'Growing voice', text: 'Reach 50 followers', goal: 50, of: 'followers' },
+  { key: 'f100', title: 'Community 100', text: 'Reach 100 genuine followers. Unlocks the special reward', goal: 100, of: 'genuine' },
+  { key: 'chat', title: 'Active member', text: 'Send messages on 7 different days', goal: 7, of: 'days' }, { key: 'creator', title: 'Content creator', text: 'Share 10 posts', goal: 10, of: 'posts' },
+  { key: 'biz', title: 'Verified business', text: 'Run a business page with a verified badge', goal: 1, of: 'biz' },
+];
+// A genuine follower is an active account, at least 3 days old, that has done something itself.
+async function progress(uid) {
+  const r = await one(`select u.followers, (select count(*)::int from posts where user_id = u.id) posts, (u.kind = 'business' and u.verified)::int biz,
+    (select count(distinct at / 86400000)::int from messages where from_id = u.id and kind not in ('system','call')) "days",
+    (select count(*)::int from follows f join users a on a.id = f.a where f.b = u.id and f.status = 'ok' and not a.banned and a.created_at < $2 and (exists (select 1 from messages where from_id = a.id) or exists (select 1 from posts where user_id = a.id) or exists (select 1 from post_likes where user_id = a.id))) genuine
+    from users u where id = $1`, [uid, Date.now() - Number(process.env.GENUINE_AGE_MS ?? 3 * DAY)]);
+  for (const b of BADGES) if (r[b.of] >= b.goal && (await one('insert into awards (user_id, key, at) values ($1,$2,$3) on conflict do nothing returning key', [uid, b.key, Date.now()]))) await notify(uid, null, 'award', { text: b.title, link: '#/rewards', key: 'aw:' + uid + ':' + b.key });
+  const have = new Map((await q('select key, at, claim from awards where user_id = $1', [uid])).map((a) => [a.key, a]));
+  return BADGES.map((b) => ({ ...b, now: Math.min(b.goal, r[b.of]), done: have.has(b.key), at: have.get(b.key)?.at || 0, claim: have.get(b.key)?.claim || null }));
+}
+export const badgesOf = async (uid) => (await q('select key from awards where user_id = $1 order by at', [uid])).map((x) => x.key);
+
+export const methods = {
+  async rewards(ctx) { return { items: await progress(ctx.uid) }; },
+  async claimReward(ctx, { key }) {
+    const b = (await progress(ctx.uid)).find((x) => x.key === key);
+    if (key !== 'f100' || !b?.done) throw forbidden('This reward is not unlocked yet.');
+    if (!b.claim) await q(`update awards set claim = 'waiting' where user_id = $1 and key = $2`, [ctx.uid, key]);
+    return { ok: true };
+  },
+  async claims(ctx) { boss(ctx); return { items: (await q(`select ${CARD('u')} "user", a.key, a.at, a.claim, u.followers from awards a join users u on u.id = a.user_id where a.claim is not null order by (a.claim = 'waiting') desc, a.at desc limit 100`)) }; },
+  async settleClaim(ctx, a) {
+    boss(ctx); const claim = a.ok ? 'approved' : 'declined';
+    const r = await one('update awards set claim = $3 where user_id = $1 and key = $2 and claim is not null returning user_id', [String(a.userId), String(a.key), claim]);
+    if (!r) throw notFound();
+    await notify(r.user_id, ctx.uid, 'claim', { text: a.ok ? 'approved' : 'declined', link: '#/rewards' }); await audit(ctx, 'Reward ' + claim, String(a.userId));
+    return { ok: true };
+  },
+  // ---------- statistics of your own account ----------
+  async viewed(ctx, { ids }) {
+    const list = [...new Set(Array.isArray(ids) ? ids.map(String) : [])].slice(0, 30);
+    if (!list.length) return { ok: true };
+    await q(`with n as (insert into post_views select p.id, $1, $3 from posts p join users u on u.id = p.user_id where p.id = any($2::text[]) and p.user_id <> $1 and ${VIS('u', '$1')} on conflict do nothing returning post_id) update posts set views = views + 1 where id in (select post_id from n)`, [ctx.uid, list, Date.now()]);
+    return { ok: true };
+  },
+  async myStats(ctx) {
+    const from = today() - 29, t = from * DAY, per = async (sql) => { const a = Array(30).fill(0); for (const r of await q(sql, [ctx.uid, t])) { const i = r.d - from; if (i >= 0 && i < 30) a[i] = r.n; } return a; };
+    const total = await one(`select u.followers, u.following, (select count(*)::int from posts where user_id = u.id) posts, (select coalesce(sum(views),0)::int from posts where user_id = u.id) views, (select coalesce(sum(like_count),0)::int from posts where user_id = u.id) likes,
+      (select coalesce(sum(comment_count),0)::int from posts where user_id = u.id) comments, (select coalesce(sum(shares),0)::int from posts where user_id = u.id) shares, (select count(*)::int from story_views v join stories s on s.id = v.story_id where s.user_id = u.id) "storyViews", (select count(*)::int from messages where from_id = u.id and kind not in ('system','call')) messages from users u where id = $1`, [ctx.uid]);
+    return { total, from: t, series: {
+      followers: await per(`select (at / 86400000)::int d, count(*)::int n from follows where b = $1 and status = 'ok' and at >= $2 group by 1`),
+      views: await per(`select (v.at / 86400000)::int d, count(*)::int n from post_views v join posts p on p.id = v.post_id where p.user_id = $1 and v.at >= $2 group by 1`),
+      visits: await per(`select day d, count(*)::int n from visits where owner = $1 and day >= $2::bigint / 86400000 group by 1`),
+      messages: await per(`select (at / 86400000)::int d, count(*)::int n from messages where from_id = $1 and at >= $2 and kind not in ('system','call') group by 1`) },
+      best: (await q(`select p.id, p.caption, p.media->0 media, p.views, p.like_count likes, p.comment_count comments, p.shares from posts p where user_id = $1 order by p.like_count + 2 * p.comment_count + 3 * p.shares + p.views / 10.0 desc, p.at desc limit 5`, [ctx.uid])) };
+  },
+  async trending(ctx) {
+    const tags = await q(`select t tag, count(*)::int count from (select tags, user_id from posts where tags <> '{}' and audience = 'all' and at > $2 order by at desc limit 5000) p join users u on u.id = p.user_id, unnest(p.tags) t where not u.private and not u.banned and ${NOBLOCK('u', '$1')} group by t order by 2 desc, 1 limit 6`, [ctx.uid, Date.now() - 14 * DAY]);
+    return { tags };
+  },
+  // ---------- business ----------
+  async setBusiness(ctx, a) {
+    const on = !!a.on, b = { category: clean(a.category, 40, true), phone: clean(a.phone, 30, true).replace(/[^\d+() -]/g, ''), email: clean(a.email, 100, true), address: clean(a.address, 120, true), shop: url(a.shop, 'shop link') };
+    if (on && !b.category) throw bad('Choose what kind of business this is.');
+    await q('update users set kind = $2, biz = $3 where id = $1', [ctx.uid, on ? 'business' : 'person', JSON.stringify(on ? b : ctx.user.biz)]);
+    if (!on) await q(`update ads set status = 'ended' where owner = $1 and status in ('pending','active')`, [ctx.uid]);
+    return { ok: true };
+  },
+  async saveProduct(ctx, a) {
+    biz(ctx); await limit('prod:' + ctx.uid, 60, 3600000);
+    const p = { title: clean(a.title, 80, true), about: clean(a.about, 600), price: clean(a.price, 30, true), link: url(a.link, 'link') };
+    if (!p.title) throw bad('Give the product a name.');
+    if (a.id) {
+      const old = await one('select * from products where id = $1 and owner = $2', [String(a.id), ctx.uid]); if (!old) throw forbidden();
+      const media = a.media?.length ? await picture(ctx.uid, a.media, 6, 'acct', ['image', 'video']) : old.media;
+      await q('update products set title = $2, about = $3, price = $4, link = $5, media = $6 where id = $1', [old.id, p.title, p.about, p.price, p.link, JSON.stringify(media)]);
+      return { id: old.id };
+    }
+    const id = rid(), media = await picture(ctx.uid, a.media, 6, 'acct', ['image', 'video']);
+    await q('insert into products (id, owner, title, about, price, link, media, at) values ($1,$2,$3,$4,$5,$6,$7,$8)', [id, ctx.uid, p.title, p.about, p.price, p.link, JSON.stringify(media), Date.now()]);
+    return { id };
+  },
+  async deleteProduct(ctx, { id }) { const r = await one('delete from products where id = $1 and (owner = $2 or $3) returning owner', [String(id), ctx.uid, ctx.user.role !== 'user']); if (!r) throw forbidden(); if (r.owner !== ctx.uid) await audit(ctx, 'Removed a product', String(id)); return { ok: true }; },
+  async product(ctx, { id }) { const r = await one(`select ${PROD} from products p join users u on u.id = p.owner where p.id = $2 and ${VIS('u', '$1')}`, [ctx.uid, String(id)]); if (!r) throw notFound('This product is no longer available.'); return r.v; },
+  async products(ctx, a) {
+    const off = Math.max(0, a.offset | 0), words = clean(a.q, 60, true).toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean).map((w) => w + ':*').join(' & ');
+    const r = await q(`select ${PROD} from products p join users u on u.id = p.owner where ${VIS('u', '$1')} and u.kind = 'business' and ($2::text is null or p.owner = $2) and ($3 = '' or to_tsvector('simple', p.title || ' ' || p.about) @@ to_tsquery('simple', nullif($3, ''))) order by p.at desc limit 25 offset $4`, [ctx.uid, a.owner || null, words, off]);
+    return { items: r.slice(0, 24).map((x) => x.v), next: r.length > 24 ? off + 24 : null };
+  },
+  // Promotions are free and checked by a person. No payments exist, so none are pretended.
+  async requestAd(ctx, a) {
+    biz(ctx);
+    if (!(await one('select 1 from products where id = $1 and owner = $2', [String(a.product), ctx.uid]))) throw forbidden();
+    if ((await one(`select count(*)::int n from ads where owner = $1 and status in ('pending','active')`, [ctx.uid])).n >= 3) throw bad('You can have up to 3 promotions at a time.');
+    await q('insert into ads (id, owner, product, days, at) values ($1,$2,$3,$4,$5)', [rid(), ctx.uid, a.product, Math.min(30, Math.max(1, a.days | 0 || 7)), Date.now()]);
+    return { ok: true };
+  },
+  async myAds(ctx) { return { items: await q(`select a.id, a.status, a.days, a.at, a.ends, a.note, p.title, p.media->0 media, (select count(*)::int from ad_events where ad_id = a.id and kind = 'view') views, (select count(*)::int from ad_events where ad_id = a.id and kind = 'click') clicks from ads a join products p on p.id = a.product where a.owner = $1 order by a.at desc limit 50`, [ctx.uid]) }; },
+  async endAd(ctx, { id }) { await q(`update ads set status = 'ended' where id = $1 and owner = $2`, [String(id), ctx.uid]); return { ok: true }; },
+  async adQueue(ctx) { if (ctx.user.role === 'user') throw forbidden(); return { items: await q(`select a.id, a.status, a.days, a.at, a.ends, p.title, p.about, p.price, p.link, p.media->0 media, ${CARD('u')} "owner" from ads a join products p on p.id = a.product join users u on u.id = a.owner where a.status in ('pending','active') order by (a.status = 'pending') desc, a.at limit 100`) }; },
+  async reviewAd(ctx, a) {
+    if (ctx.user.role === 'user') throw forbidden();
+    const r = await one(`update ads set status = $2, note = $3, ends = $4 + days * 86400000::bigint where id = $1 and status in ('pending','active') returning owner`, [String(a.id), a.ok ? 'active' : 'rejected', clean(a.note, 200, true), Date.now()]);
+    if (!r) throw notFound(); await notify(r.owner, ctx.uid, 'ad', { text: a.ok ? 'approved' : 'not approved', link: '#/business' }); await audit(ctx, a.ok ? 'Approved a promotion' : 'Rejected a promotion', String(a.id));
+    return { ok: true };
+  },
+  async ad(ctx) { // one promotion for the feed, not your own, least shown to you first
+    const r = await one(`select a.id ad, ${PROD} from ads a join products p on p.id = a.product join users u on u.id = p.owner where a.status = 'active' and a.ends > $2 and u.id <> $1 and not u.banned and ${NOBLOCK('u', '$1')} order by (select count(*) from ad_events e where e.ad_id = a.id and e.user_id = $1), random() limit 1`, [ctx.uid, Date.now()]);
+    return r ? { ad: r.ad, ...r.v } : null;
+  },
+  async adEvent(ctx, a) { if (['view', 'click'].includes(a.kind)) await q(`insert into ad_events select id, $2, $3, $4 from ads where id = $1 and status = 'active' and owner <> $2 on conflict do nothing`, [String(a.id), ctx.uid, a.kind, today()]); return { ok: true }; },
+  // ---------- announcements ----------
+  async announcements(ctx) { return { items: await q('select id, title, body, at from announcements where until > $1 and at > $2 order by at desc limit 5', [Date.now(), ctx.user.prefs.annSeen || 0]) }; },
+  async seenAnnouncements(ctx) { await q('update users set prefs = prefs || $2 where id = $1', [ctx.uid, JSON.stringify({ annSeen: Date.now() })]); return { ok: true }; },
+  async announce(ctx, a) {
+    boss(ctx); const title = clean(a.title, 80, true), body = clean(a.body, 1000); if (!title || !body) throw bad('Write a title and a message.');
+    await q('insert into announcements values ($1,$2,$3,$4,$5,$6)', [rid(), title, body, Date.now(), Date.now() + Math.min(60, Math.max(1, a.days | 0 || 7)) * DAY, ctx.uid]);
+    await audit(ctx, 'Published an announcement', title);
+    emit((await q('select id from users where online_until > $1', [Date.now()])).map((u) => u.id), { t: 'announce' });
+    return { ok: true };
+  },
+  // ---------- searching for more than people ----------
+  async searchAll(ctx, a) {
+    await limit('search:' + ctx.uid, 120, 60000);
+    const words = clean(a.q, 60, true).toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean).slice(0, 5).map((w) => w + ':*').join(' & ');
+    if (!words) return { items: [] };
+    if (a.kind === 'groups') return { items: await q(`select c.id, c.title, c.about, c.photo, (select count(*)::int from members where conv_id = c.id) n, exists (select 1 from members where conv_id = c.id and user_id = $1) joined from convs c where c.public and to_tsvector('simple', c.title) @@ to_tsquery('simple', $2) order by n desc limit 20`, [ctx.uid, words]) };
+    if (a.kind === 'stories') return { items: (await q(`select ${CARD('u')} c, count(*)::int n from stories s join users u on u.id = s.user_id where s.expires > $3 and ${VIS('u', '$1')} and (to_tsvector('simple', s.text) @@ to_tsquery('simple', $2) or to_tsvector('simple', u.username || ' ' || u.name) @@ to_tsquery('simple', $2)) group by u.id limit 20`, [ctx.uid, words, Date.now()])).map((x) => ({ ...x.c, n: x.n })) };
+    throw bad('Unknown search.');
+  },
+};
+export { likeEsc };

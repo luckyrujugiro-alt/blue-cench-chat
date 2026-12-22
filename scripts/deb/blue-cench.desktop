@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=Blue Cench
+Comment=Chat and call, online or nearby without internet
+Exec=/opt/blue-cench/blue-cench %U
+Icon=blue-cench
+Type=Application
+Categories=Network;InstantMessaging;
+StartupWMClass=Blue Cench

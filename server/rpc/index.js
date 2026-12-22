@@ -1,0 +1,109 @@
+import { q, one, dbKind } from '../db.js';
+import { connections, redisOn, emit } from '../hub.js';
+import { mailOn } from '../mail.js';
+import { AppError, notFound, forbidden, bad, rid, clean, limit, likeEsc, DAY } from '../util.js';
+import { CARD, REL, NOBLOCK, audit } from './shared.js';
+import * as account from './account.js';
+import * as people from './people.js';
+import * as posts from './posts.js';
+import * as stories from './stories.js';
+import * as chat from './chat.js';
+import * as calls from './calls.js';
+import * as more from './more.js';
+
+const general = {
+  async notifs(ctx, { before }) {
+    const r = await q(`select n.id, n.type, ${CARD('u')} "user", case when p.id is not null then jsonb_build_object('id', p.id, 'media', p.media->0) end post, n.text, n.link, n.at, n.read, ${REL('u', '$1')} relation,
+        exists (select 1 from follows where a = u.id and b = $1 and status = 'pending') and n.type = 'request' pending
+      from notifs n left join users u on u.id = n.from_id left join posts p on p.id = n.post_id where n.user_id = $1 and n.at < $2 and (u.id is null or (not u.banned and ${NOBLOCK('u', '$1')})) order by n.at desc limit 31`, [ctx.uid, before || 9e15]);
+    return { items: r.slice(0, 30), next: r.length > 30 ? r[29].at : null };
+  },
+  async readNotifs(ctx) { await q('update notifs set read = true where user_id = $1 and not read', [ctx.uid]); return { ok: true }; },
+  async badges(ctx) {
+    const r = await one(`select (select count(*)::int from notifs n left join users u on u.id = n.from_id where n.user_id = $1 and not read and type <> 'request' and (u.id is null or (not u.banned and ${NOBLOCK('u', '$1')}))) notifs,
+      (select count(*)::int from follows where b = $1 and status = 'pending') requests,
+      (select count(*)::int from members m where m.user_id = $1 and not m.hidden and not m.archived and m.muted_until < $2 and exists (select 1 from messages x where x.conv_id = m.conv_id and x.id > greatest(m.last_read, m.cleared) and x.from_id is distinct from $1 and x.kind <> 'system' and not x.deleted)) messages`, [ctx.uid, Date.now()]);
+    return { ...r, role: ctx.user.role, admin: ctx.user.role !== 'user' };
+  },
+  async report(ctx, a) {
+    await limit('report:' + ctx.uid, 20, 3600000);
+    const id = String(a.id || ''); let preview = '';
+    if (a.kind === 'post') preview = (await one('select left(caption, 140) x from posts where id = $1', [id]))?.x;
+    else if (a.kind === 'comment') preview = (await one('select left(text, 140) x from comments where id = $1', [id]))?.x;
+    else if (a.kind === 'user') preview = '@' + ((await one('select username x from users where id = $1', [id]))?.x || '');
+    else if (a.kind === 'group') { await chat.member(ctx, id); preview = (await one('select title x from convs where id = $1', [id])).x; }
+    // The reporter chooses to share this one message. Nothing else from the chat is shown to moderators.
+    else if (a.kind === 'message') { const m = await chat.methods.message(ctx, { id }); preview = '@' + m.from.username + ': ' + chat.previewOf(m).slice(0, 300); }
+    else throw bad('Unknown report type.');
+    if (preview == null) throw notFound();
+    await q('insert into reports (id, by_id, kind, target, reason, preview, at) values ($1,$2,$3,$4,$5,$6,$7)', [rid(), ctx.uid, a.kind, id, clean(a.reason, 300, true) || 'Not specified', preview, Date.now()]);
+    return { ok: true };
+  },
+};
+const staff = (ctx, founder) => { if (ctx.user.role === 'user' || (founder && ctx.user.role !== 'founder')) throw forbidden(founder ? 'Only the founder can do that.' : 'Your account does not have access to this page.'); };
+const target = async (ctx, id) => { const u = await one('select * from users where id = $1', [String(id)]); if (!u) throw notFound('This account does not exist.'); if (u.id === ctx.uid || u.role === 'founder' || (u.role === 'moderator' && ctx.user.role !== 'founder')) throw forbidden('You cannot change this account.'); return u; };
+const admin = {
+  async adminStats(ctx) {
+    staff(ctx, true);
+    const t = Date.now(), day = new Date().setUTCHours(0, 0, 0, 0);
+    const s = await one(`select (select count(*)::int from users) as "users", (select count(*)::int from users where last_seen > $1) as "active", (select count(*)::int from users where online_until > $2) as "online",
+      (select count(*)::int from users where created_at >= $3) as "today", (select count(*)::int from users where created_at > $4) as "week", (select count(*)::int from users where created_at > $5) as "month",
+      (select count(*)::int from posts) as "posts", (select count(*)::int from convs where kind = 'group') as "groups", (select count(*)::int from messages where kind not in ('system','call')) as "messages", (select count(*)::int from stories) as "stories",
+      (select count(*)::int from calls) as "calls", (select count(*)::int from calls where answered_at > 0) as "answered", (select coalesce(sum(size), 0)::bigint from media) as "storage", pg_database_size(current_database()) as "dbsize"`, [t - DAY, t, day, t - 7 * DAY, t - 30 * DAY]);
+    const per = async (table, col, w = '') => { const r = await q(`select ((${col} - $1) / 86400000)::int d, count(*)::int n from ${table} where ${col} >= $1 ${w} group by 1`, [day - 29 * DAY]); const a = Array(30).fill(0); for (const x of r) if (a[x.d] !== undefined) a[x.d] = x.n; return a; };
+    return { stats: s, from: day - 29 * DAY, series: { users: await per('users', 'created_at'), messages: await per('messages', 'at', `and kind not in ('system','call')`), posts: await per('posts', 'at') },
+      health: { uptime: Math.round(process.uptime()), memory: process.memoryUsage().rss, connections: connections(), database: dbKind, redis: redisOn, mail: mailOn(), turn: calls.iceServers('x').relay } };
+  },
+  async adminUsers(ctx, a) {
+    staff(ctx);
+    const off = Math.max(0, a.offset | 0), t = '%' + likeEsc(clean(a.q, 60, true).toLowerCase().replace(/^@/, '')) + '%';
+    const r = await q(`select ${CARD('u')} || jsonb_build_object('role', u.role, 'banned', u.banned, 'joined', u.created_at, 'seen', u.last_seen, 'followers', u.followers, 'posts', (select count(*)::int from posts where user_id = u.id), 'reports', (select count(*)::int from reports where kind = 'user' and target = u.id)) c
+      from users u where (u.username || ' ' || lower(u.name)) like $1 and ($3 = '' or ($3 = 'banned' and u.banned) or ($3 = 'staff' and u.role <> 'user')) order by u.created_at desc limit 31 offset $2`, [t, off, String(a.filter || '')]);
+    return { items: r.slice(0, 30).map((x) => x.c), next: r.length > 30 ? off + 30 : null };
+  },
+  async adminVerify(ctx, a) { staff(ctx); const u = await one('update users set verified = $2 where id = $1 returning username', [String(a.userId), !!a.on]); if (!u) throw notFound(); await audit(ctx, a.on ? 'Verified' : 'Removed verification', '@' + u.username); return { ok: true }; },
+  async adminBan(ctx, a) {
+    staff(ctx); const u = await target(ctx, a.userId);
+    await q('update users set banned = $2 where id = $1', [u.id, !!a.on]);
+    if (a.on) { await q('delete from sessions where user_id = $1', [u.id]); emit(u.id, { t: 'logout', sid: '*' }); }
+    await audit(ctx, a.on ? 'Suspended' : 'Restored', '@' + u.username, clean(a.reason, 200, true));
+    return { ok: true };
+  },
+  async adminSetRole(ctx, a) {
+    staff(ctx, true);
+    if (!['user', 'moderator', 'founder'].includes(a.role)) throw bad('Unknown role.');
+    const u = await one('select * from users where id = $1', [String(a.userId)]);
+    if (!u || u.id === ctx.uid) throw forbidden('Ask another founder to change your role.');
+    if (u.banned) throw bad('Restore this account first.');
+    await q('update users set role = $2 where id = $1', [u.id, a.role]); await audit(ctx, 'Changed role to ' + a.role, '@' + u.username); emit(u.id, { t: 'badges' });
+    return { ok: true };
+  },
+  async adminRemove(ctx, a) { staff(ctx, true); const u = await target(ctx, a.userId); await account.removeUser(u.id); await audit(ctx, 'Deleted account', '@' + u.username); return { ok: true }; },
+  async reports(ctx) {
+    staff(ctx);
+    return { items: await q(`select r.id, r.kind, r.target, r.reason, r.preview, r.at, coalesce(u.username, 'deleted') "by" from reports r left join users u on u.id = r.by_id where r.open order by r.at desc limit 100`) };
+  },
+  async resolveReport(ctx, a) {
+    staff(ctx);
+    const r = await one('update reports set open = false where id = $1 and open returning *', [String(a.id)]);
+    if (!r) return { ok: true };
+    if (a.remove) {
+      if (r.kind === 'post') { const p = await one('select media from posts where id = $1', [r.target]); if (p) await posts.dropPost(r.target, p); }
+      else if (r.kind === 'comment') await posts.deleteComment(r.target);
+      else if (r.kind === 'message') { const m = await one(`update messages set deleted = true, text = '', data = '{}' where id = $1 returning conv_id`, [Number(r.target) || 0]); if (m) emit(await chat.memberIds(m.conv_id), { t: 'conv', conv: m.conv_id, reload: true }); }
+      else throw bad('Open the account or group to act on it.');
+    }
+    await audit(ctx, a.remove ? 'Removed reported ' + r.kind : 'Dismissed report', r.preview.slice(0, 80), r.reason);
+    return { ok: true };
+  },
+  async auditLog(ctx, { before }) { staff(ctx, true); const r = await q('select * from audit where id < $1 order by id desc limit 51', [before || Number.MAX_SAFE_INTEGER]); return { items: r.slice(0, 50), next: r.length > 50 ? r[49].id : null }; },
+};
+const OPEN = account.open;
+const ALL = Object.assign(Object.create(null), account.methods, people.methods, posts.methods, stories.methods, chat.methods, calls.methods, more.methods, general, admin);
+
+export async function call(method, ctx, args) {
+  const open = Object.hasOwn(OPEN, method) && OPEN[method], fn = open || ALL[method];
+  if (typeof fn !== 'function') throw notFound('Unknown action.');
+  if (!open && !ctx.uid) throw new AppError('unauthorized', 'Please log in again.');
+  return fn(ctx, args && typeof args === 'object' && !Array.isArray(args) ? args : {});
+}

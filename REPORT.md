@@ -1,0 +1,35 @@
+# Blue Cench 3.1: what was built and what was checked
+
+## New in 3.0
+- New look everywhere: near-black and electric blue, the Bluetooth bubble logo, a top bar with search, a home dashboard, real loading and empty states, light theme kept.
+- Nearby chat without internet, with requests, ticks, reactions, files, voice notes, encrypted groups that pass from device to device, and calls on the same Wi-Fi.
+- Apps for Windows, Linux and Android. One screen that asks for camera, microphone, notifications, location and Bluetooth.
+- Chat archive, unread and group filters, group announcements, public groups, shared media page, replies to notes.
+- Text posts, choice of who sees a post, cover photos, story reactions, highlight editing.
+- Search for people, posts, groups, stories, products and tags. Trending tags.
+- Business pages, products, promotions that a moderator approves and that are labelled Promoted. No payments.
+- Your statistics and achievements, all worked out by the server from real activity. The 100 follower reward counts only active accounts at least 3 days old.
+- Announcements, promotion checks and reward requests for the founder. A help page.
+
+## Checked here, with real runs
+- 16 groups of server tests on the built-in database, and again on PostgreSQL 16 with Redis. Two servers sharing live messages.
+- A 2.0 database opened with 3.0: account, group and note still there.
+- Browser tests with 2 or 3 separate accounts: 13 for the new features, 11 for calls with measured sound and moving pictures, 11 for chat, 14 for social on a computer and a phone size, 10 for accounts. All pages fit from 320 to 1920 pixels wide.
+- Offline engine: 7 tests over real network links, including a 5 MB file compared byte for byte, a relay that cannot read a group, changed frames, a copied identity and a forged message. 9 screen tests with two devices, including a video call with no server.
+- The packaged Linux app: two copies found each other, chatted and made a video call.
+- The Android app's network code, run on a computer, against the desktop app's.
+- The Bluetooth helper's data path, with the radio replaced by a local link.
+
+## Not checked: no such device was available
+- The Invite people link with the real Cloudflare service. It was run with a stand-in.
+- **Bluetooth over a real radio**, on any system.
+- The Android app on a phone. It builds, is signed, and its network code was run, but its screens and permission prompts were never opened.
+- The Windows app on Windows. It has the same code as the Linux app that was run.
+- iPhone, Safari, Firefox, mobile data, push notifications, the Docker image, real Cloudflare TURN.
+
+## Not built
+- An iPhone app, calls over Bluetooth, calls with more than 6 people.
+- Story stickers, drawing and music, GIF search, automatic translation.
+- Storage in the cloud for photos (files are on the server's disk).
+- End-to-end encryption for online messages.
+- Android alerts for online messages while the app is closed.

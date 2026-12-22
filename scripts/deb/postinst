@@ -1,0 +1,2 @@
+#!/bin/sh
+chown root:root /opt/blue-cench/chrome-sandbox && chmod 4755 /opt/blue-cench/chrome-sandbox

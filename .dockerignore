@@ -1,0 +1,7 @@
+node_modules
+data
+release
+android
+apps
+.env
+__pycache__
