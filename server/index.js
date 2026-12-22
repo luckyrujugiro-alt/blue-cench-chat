@@ -104,7 +104,7 @@ async function handle(req, res) {
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405); return res.end(); }
     // The Android and desktop apps, when someone put them in the folder called apps.
-    if (url.pathname === '/apps.json') { const os_ = (f) => (/\.apk$/i.test(f) ? 'android' : /win/i.test(f) || /\.exe$/i.test(f) ? 'windows' : /linux|\.AppImage$|\.tar\.gz$/i.test(f) ? 'linux' : null); const items = (fs.existsSync(APPS) ? fs.readdirSync(APPS) : []).map((f) => ({ file: f, os: os_(f), size: fs.statSync(path.join(APPS, f)).size })).filter((x) => x.os); return json(200, { items }); }
+    if (url.pathname === '/apps.json') { const os_ = (f) => (/\.apk$/i.test(f) ? 'android' : /mac|darwin|\.dmg$/i.test(f) ? 'mac' : /win/i.test(f) || /\.exe$/i.test(f) ? 'windows' : /linux|\.AppImage$|\.tar\.gz$/i.test(f) ? 'linux' : null); const items = (fs.existsSync(APPS) ? fs.readdirSync(APPS) : []).map((f) => ({ file: f, os: os_(f), size: fs.statSync(path.join(APPS, f)).size })).filter((x) => x.os); return json(200, { items }); }
     if (url.pathname.startsWith('/apps/')) {
       const name = decodeURIComponent(url.pathname.slice(6)), f = path.join(APPS, name);
       if (!/^[\w][\w. -]*$/.test(name) || !fs.existsSync(f)) { res.writeHead(404); return res.end(); }

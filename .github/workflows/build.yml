@@ -45,8 +45,8 @@ jobs:
           V=$(node -p "require('./package.json').version")
           cp apps/BlueCenchChat.apk release/; ls -la release
           if gh release view "v$V" >/dev/null 2>&1; then echo "v$V is already published. Raise the version in package.json for a new release."; exit 0; fi
-          gh release create "v$V" release/BlueCenchChat-Setup.exe release/BlueCenchChat-Setup.exe.sha256 release/BlueCenchChat.apk release/BlueCenchChat.deb --target "$GITHUB_SHA" --latest --title "Blue Cench $V" --notes-file RELEASE.md
-  iphone:
+          gh release create "v$V" release/BlueCenchChat-Setup.exe release/BlueCenchChat-Setup.exe.sha256 release/BlueCenchChat.apk release/BlueCenchChat.deb release/BlueCenchChat-Linux.tar.gz --target "$GITHUB_SHA" --latest --title "Blue Cench $V" --notes-file RELEASE.md
+  apple:
     needs: build
     runs-on: macos-latest
     timeout-minutes: 30
@@ -57,16 +57,29 @@ jobs:
           node-version: 22
       - run: npm ci --no-audit --no-fund && npm run build
       - name: Build the iPhone app
+        id: iphone
+        continue-on-error: true
         run: |
           set -o pipefail
           scripts/ios.sh 2>&1 | tee ios-build.log
-      - name: Add it to the release
+      - name: Build the Mac app
+        id: mac
+        if: always()
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          EP="npx --yes @electron/packager@20.3.1" scripts/mac.sh 2>&1 | tee mac-build.log
+      - name: Add what worked to the release
+        if: always()
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "v$(node -p "require('./package.json').version")" release/BlueCenchChat.ipa --clobber
-      - name: Keep the messages when the build fails
+        run: |
+          V=$(node -p "require('./package.json').version")
+          for f in release/BlueCenchChat.ipa release/BlueCenchChat-Mac-*.dmg; do [ -f "$f" ] && gh release upload "v$V" "$f" --clobber; done
+          [ "${{ steps.iphone.outcome }}${{ steps.mac.outcome }}" = successsuccess ]
+      - name: Keep the messages when something fails
         if: failure()
         run: |
-          mkdir /tmp/log && cp ios-build.log /tmp/log/ 2>/dev/null; cd /tmp/log && git init -q -b ios-build-log && git add -A
-          git -c user.name=build -c user.email=build@users.noreply.github.com commit -qm "iPhone build messages" --allow-empty
-          git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' '${{ github.token }}' | base64)" push -qf "https://github.com/${{ github.repository }}" ios-build-log
+          mkdir /tmp/log; cp *-build.log /tmp/log/ || true; cd /tmp/log && git init -q -b apple-build-log && git add -A
+          git -c user.name=build -c user.email=build@users.noreply.github.com commit -qm "Apple build messages" --allow-empty
+          git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' '${{ github.token }}' | base64)" push -qf "https://github.com/${{ github.repository }}" apple-build-log

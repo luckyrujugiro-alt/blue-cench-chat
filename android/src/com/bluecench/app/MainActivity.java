@@ -39,7 +39,7 @@ public class MainActivity extends Activity implements Sink {
   private WebView view(final boolean own) {
     final WebView v = new WebView(this); WebSettings s = v.getSettings(); v.setBackgroundColor(Color.rgb(4, 7, 13)); v.setLayoutParams(new FrameLayout.LayoutParams(-1, -1));
     s.setJavaScriptEnabled(true); s.setDomStorageEnabled(true); s.setMediaPlaybackRequiresUserGesture(false); s.setAllowFileAccess(false); s.setAllowContentAccess(false); s.setSupportZoom(false); s.setTextZoom(100); s.setGeolocationEnabled(true); s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-    s.setUserAgentString(s.getUserAgentString() + " BlueCenchApp/3.2"); CookieManager.getInstance().setAcceptCookie(true);
+    s.setUserAgentString(s.getUserAgentString() + " BlueCenchApp/3.3"); CookieManager.getInstance().setAcceptCookie(true);
     if (own) v.addJavascriptInterface(new Bridge(), "BCN"); // only the page inside the app gets this
     v.setWebViewClient(new WebViewClient() {
       @Override public WebResourceResponse shouldInterceptRequest(WebView x, WebResourceRequest r) {

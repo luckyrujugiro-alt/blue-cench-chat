@@ -1,4 +1,4 @@
-# Blue Cench 3.2: what was built and what was checked
+# Blue Cench 3.3: what was built and what was checked
 
 ## New in 3.0
 - New look everywhere: near-black and electric blue, the Bluetooth bubble logo, a top bar with search, a home dashboard, real loading and empty states, light theme kept.
@@ -26,6 +26,7 @@
 - **Bluetooth over a real radio**, on any system.
 - The Android app on a phone. It builds, is signed, and its network code was run, but its screens and permission prompts were never opened.
 - The Windows app on Windows. It has the same code as the Linux app that was run.
+- The Mac app by a person. GitHub only checks that it starts.
 - The iPhone app on an iPhone. Its screen code was only checked for mistakes against a description of Apple's functions; the first real build happens on GitHub.
 - Safari, Firefox, mobile data, push notifications, the Docker image, real Cloudflare TURN.
 

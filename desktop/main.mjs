@@ -1,5 +1,5 @@
-// Blue Cench for Windows and Linux: runs the server on this computer, shows it in a window, and adds nearby chat.
-import { app, net as web, BrowserWindow, ipcMain, session, shell, dialog, Notification, Menu, Tray, nativeImage, utilityProcess } from 'electron';
+// Blue Cench for Windows, Mac and Linux: runs the server on this computer, shows it in a window, and adds nearby chat.
+import { app, net as web, systemPreferences, BrowserWindow, ipcMain, session, shell, dialog, Notification, Menu, Tray, nativeImage, utilityProcess } from 'electron';
 import net from 'node:net';
 import os from 'node:os';
 import fs from 'node:fs';
@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { Lan } from './lan.mjs';
 import { Bt } from './bt.mjs';
 import { Tunnel } from './tunnel.mjs';
-const HERE = path.dirname(fileURLToPath(import.meta.url)), ROOT = path.join(HERE, '..'), WIN = process.platform === 'win32', ICON = path.join(ROOT, 'client', 'icon-512.png');
+const HERE = path.dirname(fileURLToPath(import.meta.url)), ROOT = path.join(HERE, '..'), WIN = process.platform === 'win32', MAC = process.platform === 'darwin', ICON = path.join(ROOT, 'client', 'icon-512.png');
 if (process.env.BC_PROFILE) app.setPath('userData', process.env.BC_PROFILE); // lets tests run two copies
 if (!app.requestSingleInstanceLock()) app.quit();
 if (WIN) app.setAppUserModelId('com.bluecench.app');
@@ -33,7 +33,7 @@ const bt = new Bt(send, path.join(HERE, 'bin', WIN ? 'btbridge.exe' : 'btbridge'
 const tunnel = new Tunnel({ dir: path.join(app.getPath('userData'), 'tools'), emit: send, fetcher: (u) => web.fetch(u), program: process.env.BC_TUNNEL });
 const pick = (c) => (String(c)[0] === 'b' ? bt : lan);
 const DO = {
-  start: async (a) => { const wifi = await lan.start({ name: String(a.name || '').slice(0, 40), id: String(a.id || '').slice(0, 24) }); bt.start(); return { wifi, bt: !!bt.on }; },
+  start: async (a) => { const wifi = await lan.start({ name: String(a.name || '').slice(0, 40), id: String(a.id || '').slice(0, 24) }); if (MAC) return { wifi, bt: false, note: 'Bluetooth chat is not available on Mac' }; bt.start(); return { wifi, bt: !!bt.on }; },
   stop: () => { lan.stop(); bt.stop(); }, scan: () => { lan.say?.(); return bt.scan(); },
   connect: (a) => (/^[0-9A-F:]{17}$/.test(a.addr) ? bt.connect(a.addr) : /^[\d.]+:\d+$/.test(a.addr) ? lan.connect(a.addr) : Promise.reject(new Error('That address is not valid.'))),
   send: (a) => pick(a.conn).send(String(a.conn), String(a.data)), close: (a) => pick(a.conn).close(String(a.conn)),
@@ -64,7 +64,7 @@ app.whenReady().then(async () => {
   try { trust = JSON.parse(fs.readFileSync(TRUST(), 'utf8')); } catch {}
   Menu.setApplicationMenu(Menu.buildFromTemplate([{ label: 'Blue Cench', submenu: [{ role: 'reload', label: 'Reload' }, { role: 'togglefullscreen', label: 'Full screen' }, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { type: 'separator' }, { role: 'quit', label: 'Quit' }] }, { role: 'editMenu' }]));
   const OK = ['media', 'notifications', 'geolocation', 'fullscreen', 'clipboard-sanitized-write', 'clipboard-read', 'display-capture', 'mediaKeySystem'];
-  session.defaultSession.setPermissionRequestHandler((wc, p, cb) => cb(OK.includes(p))); session.defaultSession.setPermissionCheckHandler((wc, p) => OK.includes(p));
+  session.defaultSession.setPermissionRequestHandler(async (wc, p, cb, d) => { if (MAC && p === 'media') for (const [t, k] of [['audio', 'microphone'], ['video', 'camera']]) if (d?.mediaTypes?.includes(t) && !(await systemPreferences.askForMediaAccess(k))) return cb(false); cb(OK.includes(p)); }); session.defaultSession.setPermissionCheckHandler((wc, p) => OK.includes(p));
   win = new BrowserWindow({ ...LOOK, webPreferences: { preload: path.join(HERE, 'preload.cjs'), sandbox: true, contextIsolation: true, backgroundThrottling: false } });
   win.on('close', (e) => { if (!quitting && tray) { e.preventDefault(); win.hide(); } }); win.on('closed', () => { win = null; });
   win.loadURL('data:text/html,' + encodeURIComponent('<body style="margin:0;height:100vh;display:grid;place-items:center;background:#04070d;color:#aebace;font:16px system-ui">Starting Blue Cench</body>'));
@@ -72,5 +72,6 @@ app.whenReady().then(async () => {
   guard(win, base); await win.loadURL(base);
   try { tray = new Tray(nativeImage.createFromPath(ICON).resize({ width: 32, height: 32 })); tray.setToolTip('Blue Cench'); tray.on('click', show); tray.setContextMenu(Menu.buildFromTemplate([{ label: 'Open Blue Cench', click: show }, { label: 'Quit', click: () => { quitting = true; app.quit(); } }])); } catch { tray = null; }
 });
+app.on('activate', show);
 app.on('window-all-closed', () => { if (!tray || quitting) app.quit(); });
 app.on('will-quit', () => { lan.stop(); bt.stop(); tunnel.stop(); srv?.kill(); });
