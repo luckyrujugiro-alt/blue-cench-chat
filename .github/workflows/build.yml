@@ -3,6 +3,7 @@
 #   https://github.com/luckyrujugiro-alt/blue-cench-chat/releases/latest/download/BlueCenchChat-Setup.exe
 #   https://github.com/luckyrujugiro-alt/blue-cench-chat/releases/latest/download/BlueCenchChat.apk
 #   https://github.com/luckyrujugiro-alt/blue-cench-chat/releases/latest/download/BlueCenchChat.deb
+#   https://github.com/luckyrujugiro-alt/blue-cench-chat/releases/latest/download/BlueCenchChat.ipa
 name: Build Blue Cench
 on:
   push:
@@ -30,6 +31,7 @@ jobs:
           SHORT_RING=1 node --test --test-force-exit test/api.test.mjs
           node --test --test-force-exit test/nearby.test.mjs
           node --test --test-force-exit test/android-lan.test.mjs
+          node --test --test-force-exit test/ios-net.test.mjs
       - name: Tools
         run: sudo apt-get update -q && sudo apt-get install -y -q nsis gcc-mingw-w64-x86-64
       - run: scripts/btbridge.sh
@@ -44,3 +46,27 @@ jobs:
           cp apps/BlueCenchChat.apk release/; ls -la release
           if gh release view "v$V" >/dev/null 2>&1; then echo "v$V is already published. Raise the version in package.json for a new release."; exit 0; fi
           gh release create "v$V" release/BlueCenchChat-Setup.exe release/BlueCenchChat-Setup.exe.sha256 release/BlueCenchChat.apk release/BlueCenchChat.deb --target "$GITHUB_SHA" --latest --title "Blue Cench $V" --notes-file RELEASE.md
+  iphone:
+    needs: build
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --no-audit --no-fund && npm run build
+      - name: Build the iPhone app
+        run: |
+          set -o pipefail
+          scripts/ios.sh 2>&1 | tee ios-build.log
+      - name: Add it to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "v$(node -p "require('./package.json').version")" release/BlueCenchChat.ipa --clobber
+      - name: Keep the messages when the build fails
+        if: failure()
+        run: |
+          mkdir /tmp/log && cp ios-build.log /tmp/log/ 2>/dev/null; cd /tmp/log && git init -q -b ios-build-log && git add -A
+          git -c user.name=build -c user.email=build@users.noreply.github.com commit -qm "iPhone build messages" --allow-empty
+          git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' '${{ github.token }}' | base64)" push -qf "https://github.com/${{ github.repository }}" ios-build-log

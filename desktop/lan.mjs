@@ -21,7 +21,8 @@ export class Lan {
       if (b.length > 1000) return; let m; try { m = JSON.parse(b); } catch { return; } if (m?.bc !== 1) return;
       const port = Number(m.p) | 0; if (port < 1 || port > 65535) return;
       if (m.k === 'server') this.emit({ t: 'server', name: String(m.n || '').slice(0, 60), url: `http${m.s ? 's' : ''}://${r.address}:${port}` });
-      else if (m.k === 'dev' && m.id !== id) this.emit({ t: 'found', via: 'wifi', addr: `${r.address}:${port}`, name: String(m.n || '').slice(0, 40), id: String(m.id || '').slice(0, 24) });
+      else if (m.k === 'dev' && m.id !== id && m.q) this.udp?.send(me, this.port, r.address, () => {}); // an iPhone cannot hear a broadcast, so answer it
+      if (m.k === 'dev' && m.id !== id) this.emit({ t: 'found', via: 'wifi', addr: `${r.address}:${port}`, name: String(m.n || '').slice(0, 40), id: String(m.id || '').slice(0, 24) });
     });
     const ok = await new Promise((res) => { this.udp.once('error', () => res(false)); this.udp.bind(this.port, () => { try { this.udp.setBroadcast(true); } catch {} res(true); }); });
     const say = () => { for (const t of this.targets || broadcasts()) this.udp?.send(me, this.port, t, () => {}); };

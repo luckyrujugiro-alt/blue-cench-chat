@@ -15,7 +15,7 @@ const sha = async (u) => new Uint8Array(await C.digest('SHA-256', u)), hex = (u)
 const EC = { name: 'ECDH', namedCurve: 'P-256' }, DS = { name: 'ECDSA', namedCurve: 'P-256' }, SG = { name: 'ECDSA', hash: 'SHA-256' };
 const pubDH = (raw) => C.importKey('raw', raw, EC, true, []), dh = async (priv, pub) => new Uint8Array(await C.deriveBits({ name: 'ECDH', public: pub }, priv, 256));
 export const newId = () => { const r = crypto.getRandomValues(new Uint8Array(9)); return b64(r).replace(/\+/g, '-').replace(/\//g, '_'); }; // 12 characters
-const MAXF = 1 << 20, CHUNK = 24000, DAY = 864e5, HOPS = 6;
+const RANK = { wifi: 0, direct: 1 }, MAXF = 1 << 20, CHUNK = 24000, DAY = 864e5, HOPS = 6;
 export const MAXFILE = 60 * 1024 * 1024, MAXGROUP = 160 * 1024;
 const nonce = (n) => { const u = new Uint8Array(12); new DataView(u.buffer).setBigUint64(4, BigInt(n)); return u; };
 const str = (v, n) => String(v ?? '').slice(0, n), num = (v, hi = 1e15) => Math.min(hi, Math.max(0, Number(v) || 0));
@@ -45,7 +45,7 @@ export class Nearby {
     for (const l of this.links.values()) if (l.peer && Date.now() - l.heard > 70000) this.drop(l); else if (l.peer) this.put(l, { t: 'hi' });
   }
   save(k) { clearTimeout(this['t_' + k]); this['t_' + k] = setTimeout(() => this.store.set(k, this[k]), 250); }
-  live(id) { return [...this.links.values()].filter((l) => l.peer === id).sort((a, b) => (a.via === 'wifi' ? 0 : 1) - (b.via === 'wifi' ? 0 : 1))[0]; }
+  live(id) { return [...this.links.values()].filter((l) => l.peer === id).sort((a, b) => (RANK[a.via] ?? 2) - (RANK[b.via] ?? 2))[0]; }
   connect(addr) { const o = [...this.links.values()].find((l) => l.addr === addr); if (o) return Promise.resolve(); return this.native.call('connect', { addr }); }
 
   // ---------- what the device tells us ----------
@@ -56,7 +56,7 @@ export class Nearby {
       if (e.id === this.me.id) return;
       this.found.set(e.addr, { ...e, at: Date.now() }); this.onChange();
       // On the same Wi-Fi the device with the smaller number calls the other one, so there is one link and not two.
-      if (this.on && e.via === 'wifi' && e.id && this.me.id < e.id && !this.live(e.id) && !(this.trying ||= {})[e.addr] && this.peers[e.id]?.state !== 'blocked') { this.trying[e.addr] = 1; this.connect(e.addr).catch(() => {}).finally(() => setTimeout(() => delete this.trying[e.addr], 4000)); }
+      if (this.on && (e.via === 'wifi' || e.via === 'direct') && e.id && this.me.id < e.id && !this.live(e.id) && !(this.trying ||= {})[e.addr] && this.peers[e.id]?.state !== 'blocked') { this.trying[e.addr] = 1; this.connect(e.addr).catch(() => {}).finally(() => setTimeout(() => delete this.trying[e.addr], 4000)); }
     }
     else if (e.t === 'open') { const l = { conn: e.conn, addr: e.addr, via: e.via, out: !!e.out, buf: new Uint8Array(0), rx: 0, tx: 0, q: Promise.resolve(), iq: Promise.resolve(), heard: Date.now() }; this.links.set(e.conn, l); l.q = this.hello(l); l.timer = setTimeout(() => !l.peer && this.drop(l), 15000); }
     else if (e.t === 'data') { const l = this.links.get(e.conn); if (l) l.iq = l.iq.then(() => this.feed(l, unb64(e.data))).catch(() => this.drop(l)); }

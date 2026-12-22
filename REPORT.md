@@ -1,4 +1,4 @@
-# Blue Cench 3.1: what was built and what was checked
+# Blue Cench 3.2: what was built and what was checked
 
 ## New in 3.0
 - New look everywhere: near-black and electric blue, the Bluetooth bubble logo, a top bar with search, a home dashboard, real loading and empty states, light theme kept.
@@ -18,6 +18,7 @@
 - Offline engine: 7 tests over real network links, including a 5 MB file compared byte for byte, a relay that cannot read a group, changed frames, a copied identity and a forged message. 9 screen tests with two devices, including a video call with no server.
 - The packaged Linux app: two copies found each other, chatted and made a video call.
 - The Android app's network code, run on a computer, against the desktop app's.
+- The iPhone app's network code, run on a computer, against the desktop app's, and its screens in a browser with a video call.
 - The Bluetooth helper's data path, with the radio replaced by a local link.
 
 ## Not checked: no such device was available
@@ -25,10 +26,11 @@
 - **Bluetooth over a real radio**, on any system.
 - The Android app on a phone. It builds, is signed, and its network code was run, but its screens and permission prompts were never opened.
 - The Windows app on Windows. It has the same code as the Linux app that was run.
-- iPhone, Safari, Firefox, mobile data, push notifications, the Docker image, real Cloudflare TURN.
+- The iPhone app on an iPhone. Its screen code was only checked for mistakes against a description of Apple's functions; the first real build happens on GitHub.
+- Safari, Firefox, mobile data, push notifications, the Docker image, real Cloudflare TURN.
 
 ## Not built
-- An iPhone app, calls over Bluetooth, calls with more than 6 people.
+- Bluetooth on iPhone, calls over Bluetooth, calls with more than 6 people.
 - Story stickers, drawing and music, GIF search, automatic translation.
 - Storage in the cloud for photos (files are on the server's disk).
 - End-to-end encryption for online messages.

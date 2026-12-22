@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleIdentifier</key><string>com.bluecench.app</string>
+  <key>CFBundleName</key><string>Blue Cench</string>
+  <key>CFBundleDisplayName</key><string>Blue Cench</string>
+  <key>CFBundleExecutable</key><string>BlueCench</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+  <key>CFBundleShortVersionString</key><string>VERSION</string>
+  <key>CFBundleVersion</key><string>VERSION</string>
+  <key>CFBundleSupportedPlatforms</key><array><string>iPhoneOS</string></array>
+  <key>MinimumOSVersion</key><string>15.0</string>
+  <key>LSRequiresIPhoneOS</key><true/>
+  <key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>
+  <key>UIRequiredDeviceCapabilities</key><array><string>arm64</string></array>
+  <key>UILaunchScreen</key><dict/>
+  <key>UISupportedInterfaceOrientations</key><array><string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string></array>
+  <key>UISupportedInterfaceOrientations~ipad</key><array><string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationPortraitUpsideDown</string><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string></array>
+  <key>CFBundleIcons</key><dict><key>CFBundlePrimaryIcon</key><dict><key>CFBundleIconFiles</key><array><string>Icon60</string><string>Icon76</string></array></dict></dict>
+  <key>CFBundleIcons~ipad</key><dict><key>CFBundlePrimaryIcon</key><dict><key>CFBundleIconFiles</key><array><string>Icon60</string><string>Icon76</string></array></dict></dict>
+  <key>NSCameraUsageDescription</key><string>For video calls, photos and stories.</string>
+  <key>NSMicrophoneUsageDescription</key><string>For calls and voice notes.</string>
+  <key>NSPhotoLibraryAddUsageDescription</key><string>To save photos and videos you receive.</string>
+  <key>NSLocationWhenInUseUsageDescription</key><string>Only when you choose to send your location.</string>
+  <key>NSLocalNetworkUsageDescription</key><string>To chat with devices around you without internet, and to open Blue Cench on your own computer.</string>
+  <key>NSBonjourServices</key><array><string>_bluecench._tcp</string><string>_bluecench._udp</string></array>
+  <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/><key>NSAllowsArbitraryLoadsInWebContent</key><true/></dict>
+  <key>ITSAppUsesNonExemptEncryption</key><false/>
+</dict></plist>

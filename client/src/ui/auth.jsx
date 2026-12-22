@@ -55,6 +55,7 @@ export function AuthPage() {
           <button type="submit" class="btn primary block" disabled={busy}>{busy ? 'One moment' : T[1]}</button>
         </form>
         {mode === 'code' && app.mail && <p class="auth-switch">No code? <button type="button" class="lnk-btn" disabled={!f.username} onClick={() => api.forgot({ username: f.username }).then(() => setOk('If this account has a confirmed email, a reset link is on its way.'), (x) => setErr(x.message))}>Email me a reset link</button></p>}
+        {/BlueCenchApp/.test(navigator.userAgent) && <p class="center"><a class="lnk" href="bluecench://nearby">Back to Nearby</a></p>}
         <p class="auth-switch">{mode === 'login' ? <>New to Blue Cench? <button type="button" class="lnk-btn" onClick={() => to('signup')}>Create an account</button></> : <>Have an account? <button type="button" class="lnk-btn" onClick={() => to('login')}>Log in</button></>}</p>
         {mode === 'login' && <p class="auth-switch"><button type="button" class="lnk-btn quiet" onClick={() => to('code')}>Forgot your password?</button></p>}
       </div></section>

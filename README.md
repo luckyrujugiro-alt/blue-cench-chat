@@ -9,7 +9,8 @@ Messages, groups, voice notes, voice and video calls, photos, videos, stories an
 | Windows 10 or 11 | [BlueCenchChat-Setup.exe](https://github.com/luckyrujugiro-alt/blue-cench-chat/releases/latest/download/BlueCenchChat-Setup.exe) | Double-click it. Windows may say the publisher is unknown, because the app has no paid certificate: choose More info, then Run anyway. When the firewall asks, allow private networks. |
 | Android 7 or newer | [BlueCenchChat.apk](https://github.com/luckyrujugiro-alt/blue-cench-chat/releases/latest/download/BlueCenchChat.apk) | Open it on the phone and allow installing from this source. It can also be downloaded from your computer: open Nearby in the phone's browser. |
 | Ubuntu, Debian, Mint | [BlueCenchChat.deb](https://github.com/luckyrujugiro-alt/blue-cench-chat/releases/latest/download/BlueCenchChat.deb) | `sudo apt install ./BlueCenchChat.deb` |
-| iPhone, iPad | none | On a computer with the app, press **Invite people**, then **Make a link**. Open the link in Safari, tap Share, then Add to Home Screen. No Nearby chat there, see below. |
+| iPhone, iPad, in Safari | none | On a computer with the app, press **Invite people**, then **Make a link**. Open the link in Safari, tap Share, then Add to Home Screen. Everything except Nearby. |
+| iPhone, iPad (iOS 15 or newer), as an app | [BlueCenchChat.ipa](https://github.com/luckyrujugiro-alt/blue-cench-chat/releases/latest/download/BlueCenchChat.ipa) | Install it from a computer with [Sideloadly](https://sideloadly.io) and your Apple ID. With a free Apple ID it must be installed again every 7 days. An Apple developer account (99 USD a year) removes that. |
 | A server, or your own changes | this repository | See "Start it from the source" |
 
 The Windows and Linux apps contain the whole server. Other people on your Wi-Fi can use it from their phones and computers while the app is open.
@@ -22,7 +23,7 @@ Open **Nearby** on two devices that have the app.
 - **Bluetooth:** press **Look for devices**, then Connect. Some devices ask to be paired first. Messages, photos, files and voice notes work, slowly for big files. Calls do not, because Bluetooth is too slow for them.
 - **Groups:** messages pass from device to device, up to 6 steps, so they can reach people beyond the range of one device. They are kept for a day for members who arrive later.
 - **Privacy:** chats and groups are encrypted between the devices (P-256 key agreement, AES-256-GCM) and stored only on them. Compare the safety code to be sure who you talk to. The room called Everyone nearby is open to everyone in range. The encryption has not been checked by an outside expert.
-- **iPhone:** Apple does not allow websites to use Bluetooth or find devices. A real iPhone app needs a Mac and an Apple developer account (99 USD a year).
+- **iPhone:** the iPhone app chats with every other device on the same Wi-Fi or hotspot, and with other iPhones when Wi-Fi is only switched on. It cannot use Bluetooth with Android phones or computers, because Apple does not allow that kind of Bluetooth. Apple pauses apps in the background, so keep it open.
 
 ## Start it from the source
 
@@ -102,6 +103,7 @@ migrations/  database schema, applied at start
 client/      web app (Preact, plain CSS); client/src/nearby/ is the offline engine
 desktop/     Windows and Linux app, and the Bluetooth helper (btbridge.c)
 android/     Android app (Java, no Gradle needed)
+ios/         iPhone app (Objective-C and C), built on GitHub's Macs with scripts/ios.sh
 test/        server tests and browser tests
 ```
 

@@ -69,6 +69,7 @@ export const PERMS = [
 ];
 async function look(k) {
   if (k === 'bluetooth') return native() ? (await native().call('perms')).bluetooth : 'app';
+  if (k === 'notifications' && native()?.platform === 'ios') return (await native().call('perms')).notifications;
   if (!window.isSecureContext) return 'insecure';
   if (k === 'notifications') return !window.Notification ? 'none' : Notification.permission === 'default' ? 'prompt' : Notification.permission;
   try { return (await navigator.permissions.query({ name: k })).state; } catch { return 'prompt'; }
@@ -76,7 +77,7 @@ async function look(k) {
 async function ask(k) {
   if (k === 'bluetooth') { await native().call('ask', { what: 'bluetooth' }); return; }
   if (k === 'camera' || k === 'microphone') { try { const s = await navigator.mediaDevices.getUserMedia(k === 'camera' ? { video: true } : { audio: true }); s.getTracks().forEach((t) => t.stop()); } catch (e) { throw new Error(mediaProblem(e, k)); } }
-  if (k === 'notifications') { if (native()?.platform === 'android') await native().call('ask', { what: 'notifications' }); else if ((await Notification.requestPermission()) !== 'granted') throw new Error('Notifications stay off. You can change this in the browser settings for this site.'); }
+  if (k === 'notifications') { if (['android', 'ios'].includes(native()?.platform)) await native().call('ask', { what: 'notifications' }); else if ((await Notification.requestPermission()) !== 'granted') throw new Error('Notifications stay off. You can change this in the browser settings for this site.'); }
   if (k === 'geolocation') await new Promise((ok, no) => navigator.geolocation.getCurrentPosition(ok, (e) => (e.code === 1 ? no(new Error('Location stays off. You can change this in the browser settings for this site.')) : ok()), { timeout: 8000 }));
 }
 export function PermList() {
@@ -86,7 +87,7 @@ export function PermList() {
   const allow = async (k) => { setBusy(k); try { await ask(k); } catch (e) { toast(e.message, 'error'); } await load(); setBusy(''); };
   return (<>
     {!window.isSecureContext && <p class="notice">The browser blocks the camera and microphone on this address. Open Blue Cench with an address that starts with https://, or use the app.</p>}
-    <ul class="perms">{PERMS.map(([k, ic, l, why]) => { const s = st[k]; return <li key={k}><span class="perm-i"><I n={ic} s={20} /></span><span><b>{l}</b><small class="muted">{k === 'bluetooth' && s === 'app' ? 'Needs the Android, Windows or Linux app. Browsers do not allow it.' : why}</small></span>{s === 'granted' ? <em class="ok"><I n="check" s={16} sw={3} /> On</em> : s === 'denied' ? <em>Blocked</em> : s === 'app' || s === 'none' || s === 'insecure' ? <em>Not here</em> : <button type="button" class="btn ghost sm" disabled={!!busy} onClick={() => allow(k)}>Allow</button>}</li>; })}</ul>
+    <ul class="perms">{PERMS.map(([k, ic, l, why]) => { const s = st[k]; return <li key={k}><span class="perm-i"><I n={ic} s={20} /></span><span><b>{k === 'bluetooth' && native()?.platform === 'ios' ? 'Devices nearby' : l}</b><small class="muted">{k === 'bluetooth' && s === 'app' ? 'Needs the Blue Cench app. Browsers do not allow it.' : why}</small></span>{s === 'granted' ? <em class="ok"><I n="check" s={16} sw={3} /> On</em> : s === 'denied' ? <em>Blocked</em> : s === 'app' || s === 'none' || s === 'insecure' ? <em>Not here</em> : <button type="button" class="btn ghost sm" disabled={!!busy} onClick={() => allow(k)}>Allow</button>}</li>; })}</ul>
     {Object.values(st).includes('denied') && <p class="hint">Blocked means you said no earlier. Turn it on in the settings of your browser or phone, under this site or app.</p>}
   </>);
 }

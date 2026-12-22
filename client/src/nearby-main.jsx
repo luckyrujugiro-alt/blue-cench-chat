@@ -1,5 +1,6 @@
 // The screen the Android app opens with. It is stored inside the app, so it works with no internet at all.
 import './nearby/android.js';
+import './nearby/ios.js';
 import { render } from 'preact';
 import { useState, useEffect } from 'preact/hooks';
 import { app, bus, useBus, applyTheme, setThemePref, startRouter, nav, toast } from './state.js';

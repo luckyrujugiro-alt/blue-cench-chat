@@ -7,7 +7,7 @@ import { copyText } from './common.jsx';
 import { Dialog } from './overlays.jsx';
 function Qr({ text }) { const q = qrcode(0, 'M'); q.addData(text); q.make(); const n = q.getModuleCount(); let d = ''; for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (q.isDark(y, x)) d += `M${x} ${y}h1v1h-1z`; return <svg class="qr-c" viewBox={`-3 -3 ${n + 6} ${n + 6}`} role="img" aria-label={'QR code for ' + text}><rect x="-3" y="-3" width={n + 6} height={n + 6} fill="#fff" /><path d={d} fill="#04070d" /></svg>; }
 openers.invite = () => openOverlay(({ close }) => {
-  const app_ = window.bcNative && window.bcNative.platform !== 'android', local = /^(localhost|127\.)/.test(location.hostname), [url, setUrl] = useState(local ? '' : location.origin), [note, setNote] = useState(''), [err, setErr] = useState('');
+  const app_ = window.bcNative && ['windows', 'linux'].includes(window.bcNative.platform), local = /^(localhost|127\.)/.test(location.hostname), [url, setUrl] = useState(local ? '' : location.origin), [note, setNote] = useState(''), [err, setErr] = useState('');
   useEffect(() => { if (!app_) return; window.bcNative.call('shared').then((u) => u && setUrl(u)); return window.bcNative.on((e) => { if (e.t !== 'share') return; if (e.note) setNote(e.note); if (e.url === '') { setUrl(''); setNote(''); } }); }, []);
   const make = async () => { setErr(''); setNote('Getting ready'); try { setUrl(await window.bcNative.call('share')); } catch (e) { setErr(e.message); } setNote(''); };
   return <Dialog title="Invite people" close={close}>

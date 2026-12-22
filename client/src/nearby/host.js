@@ -14,6 +14,8 @@ export async function nearby() {
     const n = await new Nearby({ native: window.bcNative, store, onChange: () => { if (!raf) raf = setTimeout(() => { raf = 0; bus.emit('nb'); }, 60); }, onEvent: (e) => on(n, e) }).init();
     if (!n.me.name && app.me) await n.setName(app.me.name);
     try { n.wanted = localStorage.getItem('bc.nearby') !== 'off'; } catch { n.wanted = true; }
+    // An iPhone pauses the app in the background and its links die, so start fresh on return.
+    let left = 0; if (window.bcNative.platform === 'ios') document.addEventListener('visibilitychange', async () => { if (document.visibilityState === 'hidden') { left = Date.now(); return; } if (n.on && left && Date.now() - left > 8000) { await n.stop(); await n.start(); } });
     if (n.wanted && n.me.name) n.start().catch((e) => toast(e.message, 'error'));
     return n;
   })();
