@@ -2,6 +2,7 @@ import { q, one, tx } from '../db.js';
 import { emit } from '../hub.js';
 import { AppError, bad, notFound, forbidden, rid, secret, clean, mentionsOf, likeEsc, limit } from '../util.js';
 import { CARD, VIS, RING, NOBLOCK, isBlocked, claimMedia, notify, push, away, audit } from './shared.js';
+import { giftFor } from './more.js';
 
 const MAX_MEMBERS = 256;
 const RANK = { member: 0, moderator: 1, admin: 2, owner: 3 };
@@ -45,7 +46,7 @@ async function dress(me, rows) {
   return rows;
 }
 const oneMsg = async (me, id) => (await dress(me, await q(`select ${MSG} ${MFROM} where m.id = $1`, [id])))[0];
-export const previewOf = (m) => m.deleted ? 'Message deleted' : ({ image: 'Photo', video: 'Video', file: 'File: ' + (m.data?.name || ''), voice: 'Voice note', post: 'Shared a post', story: 'Replied to a story', note: 'Replied to a note', product: 'Shared a product', location: 'Location', sticker: 'Sticker ' + m.text,
+export const previewOf = (m) => m.deleted ? 'Message deleted' : ({ image: 'Photo', video: 'Video', file: 'File: ' + (m.data?.name || ''), voice: 'Voice note', post: 'Shared a post', story: 'Replied to a story', note: 'Replied to a note', product: 'Shared a product', location: 'Location', sticker: 'Sticker ' + m.text, gift: 'Sent a gift', drop: 'Large file: ' + (m.data?.name || ''),
   call: m.data?.kind === 'video' ? 'Video call' : 'Voice call', system: sysText(m) }[m.kind] || m.text) + (['image', 'video', 'story'].includes(m.kind) && m.text ? ': ' + m.text : '');
 function sysText({ data: d }) {
   const w = (d.who || []).join(', ');
@@ -191,6 +192,9 @@ export const methods = {
       if (!text) throw bad('Write something first.');
       data = { note: n.text };
     } else if (kind === 'sticker') { if (!text || [...text].length > 12) throw bad('Choose a sticker.'); }
+    else if (kind === 'gift') { text = clean(a.text, 200); data = { gift: await giftFor(ctx, c.kind === 'dm' ? c.other : null, String(a.gift)) }; }
+    // A file of any size. Only its name is stored here; the file goes straight from one device to the other.
+    else if (kind === 'drop') { const size = Math.floor(Number(a.size) || 0); if (!(size > 0 && size <= 2 ** 40)) throw bad('That file is empty or too big.'); text = ''; data = { name: clean(a.name, 160, true).replace(/[\\/:*?"<>|]/g, '_') || 'file', size, mime: clean(a.mime, 80, true) }; }
     else if (kind === 'location') {
       const lat = Number(a.lat), lng = Number(a.lng);
       if (!(Math.abs(lat) <= 90 && Math.abs(lng) <= 180)) throw bad('That location is not valid.');
@@ -204,7 +208,7 @@ export const methods = {
   },
   async forward(ctx, a) {
     const { m } = await theMsg(ctx, a.id);
-    if (m.deleted || ['system', 'call'].includes(m.kind)) throw bad('That message cannot be forwarded.');
+    if (m.deleted || ['system', 'call', 'drop', 'gift'].includes(m.kind)) throw bad('That message cannot be forwarded.');
     const to = [...new Set(Array.isArray(a.to) ? a.to.map(String) : [])].slice(0, 10);
     if (!to.length) throw bad('Choose who to send it to.');
     for (const convId of to) {
@@ -297,7 +301,7 @@ export const methods = {
     if ('archived' in a) { set.archived = !!a.archived; if (a.archived) set.pinned = false; }
     if ('look' in a) {
       const l = a.look || {}, o = {}, hex = /^#[0-9a-f]{6}$/i;
-      if (/^w[0-9]{1,2}$/.test(l.wall)) o.wall = l.wall;
+      if (/^w[0-9]{1,2}$/.test(l.wall) && !(/^w2/.test(l.wall) && l.wall !== 'w2' && !(Number(ctx.user.pro_until) > Date.now()))) o.wall = l.wall;
       if (hex.test(l.accent)) o.accent = l.accent;
       if (['round', 'soft', 'square'].includes(l.shape)) o.shape = l.shape;
       set.look = JSON.stringify(o);
@@ -411,5 +415,17 @@ export const methods = {
 export async function typing(uid, convId) {
   const ms = await memberIds(String(convId));
   if (ms.includes(uid)) emit(ms.filter((x) => x !== uid), { t: 'typing', conv: convId, uid });
+}
+// Two people in one chat set up a direct connection for a large file.
+const pairs = new Map();
+export async function dropSignal(uid, m) {
+  if (typeof m.to !== 'string' || JSON.stringify(m.data ?? null).length > 64000) return;
+  const id = Number(m.msg) || 0, k = id + ':' + uid + ':' + m.to, t = Date.now();
+  if (!(pairs.get(k) > t)) {
+    const r = await one(`select x.from_id, (select count(*)::int from members where conv_id = x.conv_id and user_id = any($2::text[])) n from messages x where x.id = $1 and x.kind = 'drop' and not x.deleted`, [id, [uid, m.to]]);
+    if (!r || r.n !== 2 || (r.from_id !== uid && r.from_id !== m.to)) return;
+    pairs.set(k, t + 60000); if (pairs.size > 5000) for (const [a, x] of pairs) if (x < t) pairs.delete(a);
+  }
+  emit(m.to, { t: 'drop', msg: id, uid, from: String(m.from).slice(0, 40), peer: String(m.peer || '').slice(0, 40), data: m.data });
 }
 export { AppError, audit };

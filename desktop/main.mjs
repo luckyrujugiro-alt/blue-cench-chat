@@ -31,6 +31,15 @@ const own = () => new Set(Object.values(os.networkInterfaces()).flat().map((a) =
 const lan = new Lan((e) => { if (e.t === 'server' && own().has(new URL(e.url).hostname)) return; send(e); }, process.env.BC_LAN_PORT ? { port: +process.env.BC_LAN_PORT, targets: ['127.255.255.255'] } : {});
 const bt = new Bt(send, path.join(HERE, 'bin', WIN ? 'btbridge.exe' : 'btbridge'));
 const tunnel = new Tunnel({ dir: path.join(app.getPath('userData'), 'tools'), emit: send, fetcher: (u) => web.fetch(u), program: process.env.BC_TUNNEL });
+// Large files are written into Downloads as they arrive. The page chooses only the name, never the place.
+const open_ = new Map(); let fileNo = 0;
+async function fopen(a) {
+  const dir = app.getPath('downloads'); fs.mkdirSync(dir, { recursive: true }); const n = path.basename(String(a.name || 'file').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_')).replace(/^\.+|[. ]+$/g, '').slice(0, 160) || 'file', x = path.extname(n), stem = n.slice(0, n.length - x.length);
+  const st = await fs.promises.statfs(dir).catch(() => null); if (st && st.bavail * st.bsize < Number(a.size || 0) + 5e7) throw new Error('There is not enough space on this device.');
+  for (let i = 0; i < 500; i++) { const f = path.join(dir, i ? `${stem} (${i})${x}` : n); if (fs.existsSync(f)) continue; try { const h = await fs.promises.open(f + '.part', 'wx'), id = 'f' + ++fileNo; open_.set(id, { h, f }); return id; } catch (e) { if (e.code !== 'EEXIST') throw new Error('This file cannot be saved in Downloads.'); } }
+  throw new Error('This file cannot be saved in Downloads.');
+}
+async function fclose(a) { const o = open_.get(a.id); if (!o) return ''; open_.delete(a.id); await o.h.close(); if (!a.ok) { await fs.promises.rm(o.f + '.part', { force: true }); return ''; } await fs.promises.rename(o.f + '.part', o.f); return 'Downloads as ' + path.basename(o.f); }
 const pick = (c) => (String(c)[0] === 'b' ? bt : lan);
 const DO = {
   start: async (a) => { const wifi = await lan.start({ name: String(a.name || '').slice(0, 40), id: String(a.id || '').slice(0, 24) }); if (MAC) return { wifi, bt: false, note: 'Bluetooth chat is not available on Mac' }; bt.start(); return { wifi, bt: !!bt.on }; },
@@ -38,6 +47,7 @@ const DO = {
   connect: (a) => (/^[0-9A-F:]{17}$/.test(a.addr) ? bt.connect(a.addr) : /^[\d.]+:\d+$/.test(a.addr) ? lan.connect(a.addr) : Promise.reject(new Error('That address is not valid.'))),
   send: (a) => pick(a.conn).send(String(a.conn), String(a.data)), close: (a) => pick(a.conn).close(String(a.conn)),
   share: () => tunnel.start(new URL(base).port), shared: () => tunnel.url, unshare: () => tunnel.stop(),
+  fopen, fclose, fwrite: async (a) => { const o = open_.get(a.id); if (!o) throw new Error('That file is closed.'); await o.h.write(Buffer.from(String(a.data), 'base64')); },
   perms: () => ({ bluetooth: 'granted' }), ask: () => true,
   notify: (a) => { const n = new Notification({ title: String(a.title || 'Blue Cench').slice(0, 60), body: String(a.text || '').slice(0, 200), icon: ICON }); n.on('click', show); n.show(); },
   openServer: (a) => { const u = new URL(String(a.url)); if (!/^https?:$/.test(u.protocol)) throw new Error('That address is not valid.'); page(u.origin); },

@@ -25,12 +25,12 @@ export function Quick() {
   );
 }
 export function Start() { // real progress, taken from the account itself
-  const [hide, setHide] = useState(() => { try { return localStorage.getItem('bc.start') === '1'; } catch { return false; } }), [, t] = useState(0), C = useLoad(() => api.convs(), []);
+  const [hide, setHide] = useState(() => { try { return localStorage.getItem('bc.gs') === '1'; } catch { return false; } }), [, t] = useState(0), C = useLoad(() => api.convs(), []);
   useBus('me', () => t((x) => x + 1)); useBus('rel', () => t((x) => x + 1)); useBus('route', () => location.hash.length < 3 && C.reload());
   if (hide || !C.data) return null;
   const me = app.me, steps = [[!!me.avatar, 'Add a profile photo', () => go('#/settings')], [me.following > 0 || C.data.items.some((c) => c.kind === 'dm'), 'Find a friend', () => go('#/explore')], [C.data.items.some((c) => c.mine), 'Send your first message', () => open('newMessage')], [C.data.items.some((c) => c.kind === 'group'), 'Create a group', () => open('newGroup')], [me.posts > 0, 'Share a post', () => open('composer')]], done = steps.filter((s) => s[0]).length;
   if (done === steps.length) return null;
-  return <section class="rcard start"><header><h2>Get started</h2><span class="muted">{done} of {steps.length}</span><button type="button" class="ibtn sm" aria-label="Hide" onClick={() => { setHide(true); try { localStorage.setItem('bc.start', '1'); } catch {} }}><I n="x" s={16} /></button></header><div class="meter"><i style={{ width: (done / steps.length) * 100 + '%' }} /></div><ul>{steps.map(([ok, l, f]) => <li key={l} class={cx(ok && 'ok')}><button type="button" disabled={ok} onClick={f}><i>{ok && <I n="check" s={13} sw={3} />}</i>{l}</button></li>)}</ul></section>;
+  return <section class="rcard start"><header><h2>Get started</h2><span class="muted">{done} of {steps.length}</span><button type="button" class="ibtn sm" aria-label="Hide" onClick={() => { setHide(true); try { localStorage.setItem('bc.gs', '1'); } catch {} }}><I n="x" s={16} /></button></header><div class="meter"><i style={{ width: (done / steps.length) * 100 + '%' }} /></div><ul>{steps.map(([ok, l, f]) => <li key={l} class={cx(ok && 'ok')}><button type="button" disabled={ok} onClick={f}><i>{ok && <I n="check" s={13} sw={3} />}</i>{l}</button></li>)}</ul></section>;
 }
 
 // ---------- the right side ----------
@@ -51,15 +51,10 @@ export function Rail() {
     </aside>
   );
 }
-export function Announce() {
-  const A = useLoad(() => api.announcements(), []); useBus('evt', (e) => e.t === 'announce' && A.reload());
-  const a = A.data?.items[0]; if (!a) return null;
-  return <div class="ann" role="status"><I n="horn" s={20} /><div><b>{a.title}</b><p>{a.body}</p></div><button type="button" class="ibtn sm" aria-label="Close announcement" onClick={() => api.seenAnnouncements().then(A.reload, () => {})}><I n="x" s={16} /></button></div>;
-}
 openers.pickCall = () => openOverlay(({ close }) => {
   const F = useLoad(async () => { const [c, f] = await Promise.all([api.convs(), api.following({ userId: app.me.id })]), seen = new Set(); return [...c.items.filter((x) => x.kind === 'dm' && x.user?.id).map((x) => x.user), ...f.items].filter((u) => !seen.has(u.id) && seen.add(u.id)); }, []);
   const call = (u, kind) => { close(); open('callUser', { user: u, kind }); };
-  return <Dialog title="Call someone" close={close}>{!F.data ? <Skeleton /> : F.data.length ? F.data.map((u) => <div class="urow" key={u.id}><Avatar user={u} size={44} /><span class="urow-t"><b class="uname">{u.name}{u.verified && <Verified />}</b><span class="muted">@{u.username}</span></span><span class="end row"><button type="button" class="ibtn" onClick={() => call(u, 'audio')} aria-label={'Call ' + u.name}><I n="phone" s={20} /></button><button type="button" class="ibtn" onClick={() => call(u, 'video')} aria-label={'Video call ' + u.name}><I n="video" s={20} /></button></span></div>) : <p class="muted pad">Follow someone or start a chat first, then call them from here.</p>}</Dialog>;
+  return <Dialog title="Call someone" close={close}>{!F.data ? <Skeleton /> : F.data.length ? F.data.map((u) => <div class="urow" key={u.id}><Avatar user={u} size={44} /><span class="urow-t"><b class="uname">{u.name}{u.verified && <Verified k={u.verified} />}</b><span class="muted">@{u.username}</span></span><span class="end row"><button type="button" class="ibtn" onClick={() => call(u, 'audio')} aria-label={'Call ' + u.name}><I n="phone" s={20} /></button><button type="button" class="ibtn" onClick={() => call(u, 'video')} aria-label={'Video call ' + u.name}><I n="video" s={20} /></button></span></div>) : <p class="muted pad">Follow someone or start a chat first, then call them from here.</p>}</Dialog>;
 }, { label: 'Call someone' });
 
 // ---------- permissions: asked for in one clear place, only when the person taps Allow ----------

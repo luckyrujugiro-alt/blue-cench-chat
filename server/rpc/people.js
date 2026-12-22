@@ -1,13 +1,13 @@
 import { q, one } from '../db.js';
 import { bad, notFound, forbidden, clean, likeEsc, limit } from '../util.js';
-import { CARD, REL, NOBLOCK, VIS, RING, notify, unnotify } from './shared.js';
+import { CARD, REL, NOBLOCK, VIS, RING, notify, unnotify, tick, isPro } from './shared.js';
 
 const LIST = `${CARD('u')} || jsonb_build_object('relation', ${REL('u', '$1')}, 'followers', u.followers)`;
 const recount = async (a, b) => {
   await q(`update users set following = (select count(*) from follows where a = $1 and status = 'ok') where id = $1`, [a]);
   return (await one(`update users set followers = (select count(*) from follows where b = $1 and status = 'ok') where id = $1 returning followers`, [b]))?.followers || 0;
 };
-import { badgesOf } from './more.js';
+import { badgesOf, progress } from './more.js';
 export async function profile(me, username) {
   const r = await one(`select u.*, ${REL('u', '$1')} relation, ${VIS('u', '$1')} visible, ${RING('u', '$1')} ring,
       (select count(*)::int from posts where user_id = u.id) posts,
@@ -20,7 +20,7 @@ export async function profile(me, username) {
   if (r.relation !== 'self') await q('insert into visits values ($1,$2,$3) on conflict do nothing', [r.id, me, Math.floor(Date.now() / 86400000)]);
   return {
     cover: r.cover, kind: r.kind, biz: r.kind === 'business' ? r.biz : null, badges: await badgesOf(r.id),
-    id: r.id, username: r.username, name: r.name, avatar: r.avatar, verified: r.verified, private: r.private, bio: r.bio, website: r.website,
+    id: r.id, username: r.username, name: r.name, avatar: r.avatar, verified: tick(r), pro: isPro(r), num: r.relation === 'self' || r.followed_by ? r.num : undefined, private: r.private, bio: r.bio, website: r.website,
     posts: r.posts, followers: r.followers, following: r.following, relation: r.relation, followedBy: r.followed_by, blocked: r.blocked,
     visible: r.visible, admin: r.role !== 'user', joined: r.created_at, ring: r.visible ? r.ring : 0,
     mutual: mutual.map((m) => m.c), mutualCount: mutual[0]?.n || 0,
@@ -42,7 +42,7 @@ export const methods = {
     if (!term) return { users: [], tags: [], next: null };
     let users = [], next = null;
     if (!raw.startsWith('#')) {
-      const e = likeEsc(term), only = a.filter === 'verified' ? 'and u.verified' : a.filter === 'following' ? `and exists (select 1 from follows where a = $1 and b = u.id and status = 'ok')` : '';
+      const e = likeEsc(term), only = a.filter === 'verified' ? 'and (u.verified or u.gold)' : a.filter === 'following' ? `and exists (select 1 from follows where a = $1 and b = u.id and status = 'ok')` : '';
       // Each step uses an index and stops early, so this stays fast with millions of accounts: the most followed
       // accounts first, then usernames that start with the text, then any word in the name that does.
       const words = term.split(/[^\p{L}\p{N}]+/u).filter(Boolean).slice(0, 5).map((w) => w + ':*').join(' & ');
@@ -57,6 +57,13 @@ export const methods = {
     }
     const tags = off ? [] : await q(`select t tag, count(*)::int count from (select tags, user_id from posts where tags <> '{}' order by at desc limit 5000) p join users u on u.id = p.user_id, unnest(p.tags) t where t like $2 and ${VIS('u', '$1')} group by t order by 2 desc limit 8`, [ctx.uid, likeEsc(term) + '%']);
     return { users, tags, next };
+  },
+  // Every account has a Cench number. Anyone who knows it can call or message, wherever the person is.
+  async dial(ctx, { num }) {
+    await limit('dial:' + ctx.uid, 40, 60000);
+    const r = await one(`select ${LIST} c from users u where u.num = $2 and not u.banned and ${NOBLOCK('u', '$1')}`, [ctx.uid, String(num || '').replace(/\D/g, '')]);
+    if (!r) throw notFound('Nobody has that Cench number.');
+    return r.c;
   },
   async recent(ctx) {
     const r = await q(`select s.q, case when u.id is not null then ${LIST} end c from recent_searches s left join users u on u.id = s.target and not u.banned and ${NOBLOCK('u', '$1')} where s.user_id = $1 order by s.at desc limit 12`, [ctx.uid]);
@@ -74,11 +81,11 @@ export const methods = {
     const r = await q(`with mine as (select b from follows where a = $1 and status = 'ok'),
       near as (select f.b id, count(*)::int n, min(f.a) via from follows f join mine on mine.b = f.a where f.status = 'ok' group by f.b),
       pop as (select id from users where not banned order by followers desc limit 60),
-      fresh as (select id from users where not banned order by created_at desc limit 40),
-      cand as (select id from near union select id from pop union select id from fresh)
-      select ${LIST} c, coalesce(near.n, 0) n, v.username via from cand join users u on u.id = cand.id left join near on near.id = u.id left join users v on v.id = near.via
+      fresh as (select id from users where not banned order by created_at desc limit 40), fea as (select id from users where boost_until > $2 and not banned order by boost_until desc limit 20),
+      cand as (select id from near union select id from pop union select id from fresh union select id from fea)
+      select ${LIST} || jsonb_build_object('featured', u.boost_until > $2) c, coalesce(near.n, 0) n, v.username via from cand join users u on u.id = cand.id left join near on near.id = u.id left join users v on v.id = near.via
       where u.id <> $1 and not u.banned and coalesce((u.prefs->>'discoverable')::boolean, true) and not exists (select 1 from follows where a = $1 and b = u.id) and ${NOBLOCK('u', '$1')}
-      order by coalesce(near.n, 0) desc, u.followers desc, u.created_at desc limit 10`, [ctx.uid]);
+      order by u.gold desc, u.boost_until > $2 desc, coalesce(near.n, 0) desc, u.followers desc, u.created_at desc limit 10`, [ctx.uid, Date.now()]);
     return { items: r.map((x) => ({ ...x.c, mutual: x.n ? 'Followed by ' + x.via + (x.n > 1 ? ` + ${x.n - 1} more` : '') : '' })) };
   },
   async follow(ctx, { userId }) {
@@ -89,7 +96,9 @@ export const methods = {
     const r = await one('insert into follows values ($1,$2,$3,$4) on conflict do nothing returning status', [ctx.uid, userId, status, Date.now()]);
     if (r) await notify(userId, ctx.uid, status === 'ok' ? 'follow' : 'request', { key: (status === 'ok' ? 'f:' : 'r:') + ctx.uid + ':' + userId });
     const cur = r || (await one('select status from follows where a = $1 and b = $2', [ctx.uid, userId]));
-    return { relation: cur.status === 'ok' ? 'following' : 'requested', followers: await recount(ctx.uid, userId) };
+    const followers = await recount(ctx.uid, userId);
+    if (r && followers >= 100) await progress(userId); // may switch on the blue tick
+    return { relation: cur.status === 'ok' ? 'following' : 'requested', followers };
   },
   async unfollow(ctx, { userId }) {
     await q('delete from follows where a = $1 and b = $2', [ctx.uid, userId]);

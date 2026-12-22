@@ -9,6 +9,7 @@ import { ProductGrid, Contact } from './business.jsx';
 import { Badge, BADGE_NAME } from './stats.jsx';
 import { Rich } from '../lib/rich.jsx';
 import { count } from '../lib/format.js';
+import { num3 } from './auth.jsx';
 
 function Highlights({ u, self }) {
   const H = useLoad(() => api.highlights({ userId: u.id }), [u.id]);
@@ -56,6 +57,8 @@ function ProfileBody({ u, reload }) {
       ],
       '@' + u.username
     );
+  const emojiFace = () => open('emojiFace');
+  const facts = [u.num && ['hash', 'Cench number', num3(u.num), () => copyText(u.num, 'Number copied')], u.website && ['link', 'Website', u.website.replace(/^https?:\/\//, ''), u.website], ['clock', 'Joined', new Date(u.joined).toLocaleDateString(undefined, { month: 'long', year: 'numeric' })]].filter(Boolean);
   const showStories = () => open('stories', { userId: u.id });
   return (
     <div class="prof">
@@ -67,10 +70,11 @@ function ProfileBody({ u, reload }) {
           ) : (
             <Avatar user={u} size={132} />
           )}
+          {self && <button type="button" class="face-b" onClick={emojiFace} aria-label="Use an emoji as your picture">😎</button>}
         </div>
         <div class="prof-main">
           <div class="prof-row">
-            <h1 class="prof-un">{u.username}{u.verified && <Verified />}</h1>
+            <h1 class="prof-un">{u.name}{u.verified && <Verified k={u.verified} />}{u.pro && <I n="crown" s={18} class="pro-n" />}<small>@{u.username}</small></h1>
             <div class="prof-btns">
               {self ? (
                 <>
@@ -96,17 +100,16 @@ function ProfileBody({ u, reload }) {
             <li>{u.visible ? <button type="button" onClick={() => open('following', u)}><b>{count(u.following)}</b> following</button> : <span><b>{count(u.following)}</b> following</span>}</li>
           </ul>
           <div class="prof-bio">
-            <b class="prof-name">{u.name}</b>
             {u.biz && <span class="chip">{u.biz.category || 'Business'}</span>}
             {u.followedBy && !self && <span class="chip">Follows you</span>}
             {u.mutual && u.mutual.length > 0 && <p class="muted small">Followed by {u.mutual.map((m, i) => <>{i > 0 && ', '}<a class="uname" href={'#/u/' + m.username}>{m.username}</a></>)}{u.mutualCount > u.mutual.length && ' and ' + (u.mutualCount - u.mutual.length) + ' more'}</p>}
             {u.bio && <p><Rich text={u.bio} /></p>}
-            {u.website && <a class="lnk" href={u.website} target="_blank" rel="noopener noreferrer nofollow">{u.website.replace(/^https?:\/\//, '')}</a>}
             {u.visible && <Contact b={u.biz && { ...u.biz, category: '' }} />}
             {u.badges?.length > 0 && <div class="medal-row">{u.badges.map((k) => <a key={k} href={self ? '#/rewards' : undefined} title={BADGE_NAME[k]} aria-label={'Badge: ' + BADGE_NAME[k]}><Badge k={k} s={15} /></a>)}</div>}
           </div>
         </div>
       </header>
+      {u.visible && <div class="facts">{facts.map(([i, l, v, a]) => typeof a === 'string' ? <a key={l} href={a} target="_blank" rel="noopener noreferrer nofollow"><I n={i} s={18} /><span><small>{l}</small><b>{v}</b></span></a> : a ? <button key={l} type="button" onClick={a}><I n={i} s={18} /><span><small>{l}</small><b>{v}</b></span></button> : <div key={l}><I n={i} s={18} /><span><small>{l}</small><b>{v}</b></span></div>)}</div>}
       {u.visible && <Highlights u={u} self={self} />}
       {u.visible ? (
         <>

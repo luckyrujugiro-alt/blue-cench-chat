@@ -1,4 +1,4 @@
-# Blue Cench 3.3: what was built and what was checked
+# Blue Cench 4.0: what was built and what was checked
 
 ## New in 3.0
 - New look everywhere: near-black and electric blue, the Bluetooth bubble logo, a top bar with search, a home dashboard, real loading and empty states, light theme kept.
@@ -8,8 +8,8 @@
 - Text posts, choice of who sees a post, cover photos, story reactions, highlight editing.
 - Search for people, posts, groups, stories, products and tags. Trending tags.
 - Business pages, products, promotions that a moderator approves and that are labelled Promoted. No payments.
-- Your statistics and achievements, all worked out by the server from real activity. The 100 follower reward counts only active accounts at least 3 days old.
-- Announcements, promotion checks and reward requests for the founder. A help page.
+- Your statistics and achievements, all worked out by the server from real activity. The blue tick at 100 followers counts only active accounts at least 3 days old.
+- Accounts, ticks, Pro payments, promotion checks and reports for the founder. A help page.
 
 ## Checked here, with real runs
 - 16 groups of server tests on the built-in database, and again on PostgreSQL 16 with Redis. Two servers sharing live messages.
@@ -36,3 +36,11 @@
 - Storage in the cloud for photos (files are on the server's disk).
 - End-to-end encryption for online messages.
 - Android alerts for online messages while the app is closed.
+
+## Version 4 checks
+
+- 17 server tests, one of them with 100 separate accounts that follow one person until the blue tick comes on.
+- Browser tests with several people for every screen, including numbers, live ticks, camera, songs, gifts, Pro and light theme.
+- A 2.5 GB file between two browsers, with the connection cut in the middle: identical at the end. A 700 MB file between two copies of the Linux app with no server in between: identical.
+- An account made with version 3.2 opened with version 4.
+- Not checked: a real 30 GB file, the real song catalogue (tested with a stand-in), phones, Windows and Mac.

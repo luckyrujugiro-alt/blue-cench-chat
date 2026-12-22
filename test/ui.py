@@ -17,16 +17,24 @@ def step(name, fn):
             except Exception: pass
 def person(b, n, w=1280, hgt=820, mobile=False, perms=False, **k):
     c = b.new_context(viewport={'width': w, 'height': hgt}, permissions=['camera', 'microphone', 'geolocation', 'clipboard-read', 'clipboard-write'], geolocation={'latitude': -1.9441, 'longitude': 30.0619}, has_touch=mobile, is_mobile=mobile, **k)
+    c.add_init_script("try{localStorage.getItem('bc.start')||localStorage.setItem('bc.start','home');localStorage.getItem('bc.festive')||localStorage.setItem('bc.festive','off')}catch{}")
     if not perms: c.add_init_script("try{localStorage.setItem('bc.perms','1')}catch{}")
     pg = c.new_page(); pg.set_default_timeout(9000); S.pages[n] = pg
     pg.on('console', lambda m: logs.append((n, m.text[:240])) if m.type == 'error' and 'accounts.google' not in m.text else None)
     pg.on('pageerror', lambda e: logs.append((n, 'PAGE ERROR ' + (e.stack or str(e))[:500])))
     pg.goto(BASE); return pg
-def signup(pg, u, name):
+def signup(pg, u, name, found='A friend'):
+    """Goes through the sign-up steps like a person."""
     pg.wait_for_selector('.auth')
-    if pg.locator('#a-name').count() == 0: pg.click('text=Create an account')
-    pg.fill('#a-username', u); pg.fill('#a-name', name); pg.fill('#a-password', 'password-1'); pg.click('.auth button[type=submit]')
-    pg.click('text=I saved them'); pg.wait_for_selector('.shell')
+    if pg.locator('.step').count() == 0: pg.click('text=Create new account')
+    nxt = lambda: pg.click('.step button[type=submit]')
+    pg.fill('#a-name', name); nxt(); pg.fill('#a-username', u); pg.wait_for_selector('.uchk svg'); nxt()
+    pg.select_option('#a-m', '5'); pg.select_option('#a-d', '17'); pg.select_option('#a-y', '2001'); nxt(); pg.fill('#a-password', 'password-1'); nxt()
+    pg.wait_for_selector('.how-g, .num-card')
+    if pg.locator('.how-g').count(): pg.click(f'.how-g button:has-text("{found}")'); nxt()
+    pg.wait_for_selector('.num-card')
+    if pg.locator('.wel-o input').count(): pg.locator('.wel-o input').uncheck()
+    pg.click('text=Start chatting'); pg.click('text=I saved them'); pg.wait_for_selector('.shell')
 def send(pg, t): pg.fill('.t-input', t); pg.press('.t-input', 'Enter')
 def bub(pg, t): return pg.locator('.bub', has_text=t).last
 def menu(pg, t, item):

@@ -11,7 +11,7 @@ import { openHub, attach, detach, beat, closeHub } from './hub.js';
 import { openMedia, upload, serve, sweepMedia } from './media.js';
 import { openPush } from './rpc/shared.js';
 import { call } from './rpc/index.js';
-import { typing } from './rpc/chat.js';
+import { typing, dropSignal } from './rpc/chat.js';
 import { signal, sweepCalls, iceServers } from './rpc/calls.js';
 import { SESSION_TTL } from './rpc/account.js';
 import { beacon } from './beacon.js';
@@ -51,7 +51,7 @@ const SEC = {
   'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'x-frame-options': 'DENY',
   'permissions-policy': 'camera=(self), microphone=(self), geolocation=(self), display-capture=(self)',
 };
-const CSP = "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self' ws: wss:; font-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'";
+const CSP = "default-src 'self'; img-src 'self' data: blob: https://*.mzstatic.com; media-src 'self' blob: https://*.itunes.apple.com https://*.mzstatic.com" + (process.env.MUSIC_API ? ' ' + new URL(process.env.MUSIC_API).origin : '') + "; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self' ws: wss:; font-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'";
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json' };
 const files = new Map();
 function asset(p) {
@@ -93,7 +93,7 @@ async function handle(req, res) {
       if (url.pathname === '/upload') {
         if (!ctx.uid) throw new AppError('unauthorized', 'Please log in again.');
         await limit('up:' + ctx.uid, 240, 3600000);
-        return json(200, { ok: true, data: await upload(req, ctx.uid, url.searchParams) });
+        return json(200, { ok: true, data: await upload(req, ctx.uid, url.searchParams, Number(ctx.user.pro_until) > Date.now()) });
       }
       if (url.pathname.startsWith('/rpc/')) {
         let args; try { args = JSON.parse((await readBody(req, 256 * 1024)) || '{}'); } catch (e) { throw e.code ? e : new AppError('bad_request', 'Bad request.'); }
@@ -142,6 +142,7 @@ async function upgrade(req, sock, head) {
           const m = JSON.parse(raw);
           if (m.t === 'typing') await typing(ctx.uid, m.conv);
           else if (m.t === 'sig') await signal(ctx.uid, m);
+          else if (m.t === 'drop') await dropSignal(ctx.uid, m);
           else if (m.t === 'ping') ws.send('{"t":"pong"}');
         } catch (e) { if (!(e instanceof SyntaxError)) console.error('ws:', e.message); }
       });

@@ -6,6 +6,8 @@ import { cx, Avatar, StoryAvatar, Verified, Spinner, ErrorBox, Sentinel } from '
 import { markViewed } from './feed.jsx';
 import { MediaCarousel, PostActions, LikeLine, CommentForm, CommentRow, toggleLike } from './postparts.jsx';
 import { Rich } from '../lib/rich.jsx';
+import { SongChip } from './song.jsx';
+import { textStyle } from './storyart.jsx';
 import { timeAgo, fullDate } from '../lib/format.js';
 
 function PostBody({ p, modal }) {
@@ -28,12 +30,13 @@ function PostBody({ p, modal }) {
         <header class="pv-h">
           <StoryAvatar user={p.user} size={36} ring={p.user.ring} />
           <div class="pv-who">
-            <a class="uname" href={'#/u/' + p.user.username}>{p.user.username}{p.user.verified && <Verified />}</a>
+            <a class="uname" href={'#/u/' + p.user.username}>{p.user.username}{p.user.verified && <Verified k={p.user.verified} />}</a>
             {p.location && <span class="loc">{p.location}</span>}
           </div>
           <button type="button" class="ibtn" onClick={() => open('postMenu', p)} aria-label="More options"><I n="more" /></button>
         </header>
         <div class="pv-scroll">
+          {p.song && <SongChip s={p.song} id={'v' + p.id} />}{!p.media.length && p.style?.bg && <p class={cx('ptext big card-t', p.style.bg)} style={textStyle(p.style)}>{p.caption}</p>}
           {(p.caption || !L.items.length) && (
             <div class="cm cap-row">
               <a href={'#/u/' + p.user.username} aria-label={p.user.username}><Avatar user={p.user} size={34} /></a>

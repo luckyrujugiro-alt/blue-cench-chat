@@ -18,11 +18,21 @@ Messages, groups, voice notes, voice and video calls, photos, videos, stories an
 
 The Windows and Linux apps contain the whole server. Other people on your Wi-Fi can use it from their phones and computers while the app is open.
 
+## New in version 4
+
+- **New look:** a neon chat dashboard, stories strip, crown logo, 15 fonts, 16 chat wallpapers, your own photo behind a chat, snow and festive lights in December.
+- **Sign up in steps:** name, username, birthday (private, at least 13 years old), password, and how the person found the app.
+- **Ticks:** the founder has the golden tick and gives blue and golden ticks. Reaching 100 genuine followers switches the blue tick on by itself. Ticks are never sold. A new tick also shows the account to more people for 7 days.
+- **Cench numbers:** every account has a 9 digit number. Call or message anyone on the same Blue Cench with it. It is not a phone number.
+- **Files of any size:** files over 50 MB go straight from device to device over an encrypted WebRTC channel, in chats and in Nearby. Nothing is stored on the server. A broken connection goes on where it stopped. Chrome, Edge and the apps for Windows, Mac, Linux and Android can save files of any size. Both people keep Blue Cench open.
+- **Camera, gifts, songs, moving stories.** Online songs are the 30 second previews of the iTunes catalogue.
+- **Cench Pro:** the founder sets a price and how people pay. The app never takes a payment. The founder confirms each one.
+
 ## Nearby: chat without internet
 
 Open **Nearby** on two devices that have the app.
 
-- **Same Wi-Fi or hotspot:** they find each other within a few seconds. One phone can simply turn on its hotspot, with no mobile data. Messages, photos, files up to 60 MB, voice notes, voice calls and video calls work.
+- **Same Wi-Fi or hotspot:** they find each other within a few seconds. One phone can simply turn on its hotspot, with no mobile data. Messages, photos, files of any size, voice notes, voice calls and video calls work.
 - **Bluetooth:** press **Look for devices**, then Connect. Some devices ask to be paired first. Messages, photos, files and voice notes work, slowly for big files. Calls do not, because Bluetooth is too slow for them.
 - **Groups:** messages pass from device to device, up to 6 steps, so they can reach people beyond the range of one device. They are kept for a day for members who arrive later.
 - **Privacy:** chats and groups are encrypted between the devices (P-256 key agreement, AES-256-GCM) and stored only on them. Compare the safety code to be sure who you talk to. The room called Everyone nearby is open to everyone in range. The encryption has not been checked by an outside expert.
@@ -36,7 +46,7 @@ Open **Nearby** on two devices that have the app.
 
 On Mac or Linux: `npm install`, `npm run build`, then `npm start`.
 
-From GitHub, run `npm install` and `npm run build` once first. The first version of the app, in Python, is on the branch `version-1`.
+From GitHub, run `npm install` and `npm run build` once first.
 
 ## Use it on phones
 
@@ -114,4 +124,4 @@ test/        server tests and browser tests
 
 `scripts/desktop.sh` and `scripts/android.sh` build the apps; each says at the top what it needs. **Android updates must be signed with the same key.** Keep the key folder safe and never put it on GitHub.
 
-Emoji names come from emojibase (MIT). Icons follow Feather (MIT). Font: Figtree (OFL).
+Emoji names come from emojibase (MIT). Icons follow Feather (MIT). Fonts: Figtree and 14 more, all OFL, see `client/fonts/LICENSES.txt`.

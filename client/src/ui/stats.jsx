@@ -1,7 +1,7 @@
 import { useState } from 'preact/hooks';
 import { I } from '../lib/icons.jsx';
 import { api } from '../api.js';
-import { useLoad, openPost, toast } from '../state.js';
+import { useLoad, openPost } from '../state.js';
 import { cx, PageHead, Skeleton, ErrorBox, Img, Empty } from './common.jsx';
 import { count } from '../lib/format.js';
 
@@ -36,11 +36,10 @@ export function Badge({ k, s = 26, on = true }) { return <span class={cx('medal'
 export const BADGE_NAME = { f10: 'First circle', f50: 'Growing voice', f100: 'Community 100', chat: 'Active member', creator: 'Content creator', biz: 'Verified business' };
 export function RewardsPage() {
   const R = useLoad(() => api.rewards(), []);
-  const claim = () => api.claimReward({ key: 'f100' }).then(() => { toast('Request sent to the founder'); R.reload(); }, (e) => toast(e.message, 'error'));
   if (R.error) return <ErrorBox error={R.error} retry={R.reload} />;
   return (
-    <div class="rewards"><PageHead title="Achievements" /><p class="muted lead">Badges are worked out by the server from real activity and show on your profile. Followers only count towards the special reward when they are active accounts at least 3 days old.</p>
-      {!R.data ? <Skeleton n={6} kind="card" /> : R.data.items.length ? <div class="medals">{R.data.items.map((b) => <article key={b.key} class={cx('rcard', b.done && 'done')}><Badge k={b.key} on={b.done} /><h2>{b.title}</h2><p class="muted">{b.text}</p><div class="meter"><i style={{ width: (b.now / b.goal) * 100 + '%' }} /></div><span class="small muted">{b.done ? 'Unlocked' : b.now + ' of ' + b.goal}</span>{b.key === 'f100' && b.done && (b.claim ? <p class="small">Reward request: {b.claim === 'waiting' ? 'waiting for the founder' : b.claim}</p> : <button type="button" class="btn primary" onClick={claim}>Ask for the special reward</button>)}</article>)}</div> : <Empty icon="award" title="No achievements" />}
+    <div class="rewards"><PageHead title="Achievements" /><p class="muted lead">Badges are worked out by the server from real activity and show on your profile. For the blue tick, followers count when they are active accounts at least 3 days old.</p>
+      {!R.data ? <Skeleton n={6} kind="card" /> : R.data.items.length ? <div class="medals">{R.data.items.map((b) => <article key={b.key} class={cx('rcard', b.done && 'done')}><Badge k={b.key} on={b.done} /><h2>{b.title}</h2><p class="muted">{b.text}</p><div class="meter"><i style={{ width: (b.now / b.goal) * 100 + '%' }} /></div><span class="small muted">{b.done ? 'Unlocked' : b.now + ' of ' + b.goal}</span>{b.key === 'f100' && <p class="small">{b.done ? 'Your blue tick is on.' : 'The tick is free and switches on by itself.'}</p>}</article>)}</div> : <Empty icon="award" title="No achievements" />}
     </div>
   );
 }

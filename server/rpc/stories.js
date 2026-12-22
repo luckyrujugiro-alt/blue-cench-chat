@@ -1,10 +1,10 @@
 import { q, one } from '../db.js';
 import { bad, notFound, forbidden, rid, clean, DAY, limit } from '../util.js';
-import { CARD, VIS, canSee, notify } from './shared.js';
+import { CARD, VIS, canSee, notify, style, song } from './shared.js';
 import { picture } from './posts.js';
 
-const BGS = ['g1', 'g2', 'g3', 'g4', 'g5', 'g6', 'g7', 'g8'];
-const SV = `jsonb_build_object('id', s.id, 'userId', s.user_id, 'media', s.media, 'text', s.text, 'bg', s.bg, 'at', s.at, 'expires', s.expires,
+const BGS = ['g1', 'g2', 'g3', 'g4', 'g5', 'g6', 'g7', 'g8', 'g9', 'g10', 'g11', 'g12', 'g13', 'g14', 'g15', 'g16'];
+const SV = `jsonb_build_object('id', s.id, 'userId', s.user_id, 'media', s.media, 'text', s.text, 'bg', s.bg, 'style', s.style, 'at', s.at, 'expires', s.expires,
   'seen', s.user_id = $1 or exists (select 1 from story_views where story_id = s.id and user_id = $1),
   'react', (select emoji from story_reacts where story_id = s.id and user_id = $1), 'views', case when s.user_id = $1 then (select count(*)::int from story_views where story_id = s.id) end) v`;
 const who = async (id) => (await one(`select ${CARD('u')} c from users u where id = $1`, [id])).c;
@@ -23,9 +23,10 @@ export const methods = {
     await limit('story:' + ctx.uid, 60, 3600000);
     const text = clean(a.text, 200), t = Date.now(), id = rid();
     const media = a.media ? (await picture(ctx.uid, [a.media], 1, 'acct', ['image', 'video']))[0] : null;
-    if (!media && !text) throw bad('Add a photo or some text.');
+    const st = style(a.style); if (a.song) st.song = await song(ctx.uid, a.song);
+    if (!media && !text && !st.stickers) throw bad('Add a photo or some text.');
     if (media?.dur > 60.5) throw bad('Story videos can be up to 60 seconds long.');
-    await q('insert into stories values ($1,$2,$3,$4,$5,$6,$7)', [id, ctx.uid, media && JSON.stringify(media), text, media ? null : BGS.includes(a.bg) ? a.bg : 'g1', t, t + DAY]);
+    await q('insert into stories (id, user_id, media, text, bg, at, expires, style) values ($1,$2,$3,$4,$5,$6,$7,$8)', [id, ctx.uid, media && JSON.stringify(media), text, media ? null : BGS.includes(a.bg) ? a.bg : 'g1', t, t + DAY, JSON.stringify(st)]);
     return (await one(`select ${SV} from stories s where id = $2`, [ctx.uid, id])).v;
   },
   async viewStory(ctx, { id }) {
@@ -90,12 +91,13 @@ export const methods = {
   },
   async deleteHighlight(ctx, { id }) { if (!(await one('delete from highlights where id = $1 and user_id = $2 returning id', [String(id), ctx.uid]))) throw forbidden(); return { ok: true }; },
   async notes(ctx) {
-    return { items: (await q(`select ${CARD('u')} c, n.text, n.at, n.audience from notes n join users u on u.id = n.user_id where n.expires > $2 and (u.id = $1 or u.id in (select b from follows where a = $1 and status = 'ok')) and ${VIS('u', '$1')} and (n.audience = 'followers' or u.id = $1 or exists (select 1 from follows where a = u.id and b = $1 and status = 'ok')) order by (u.id = $1) desc, n.at desc limit 60`, [ctx.uid, Date.now()])).map((x) => ({ user: x.c, text: x.text, at: x.at, audience: x.audience })) };
+    return { items: (await q(`select ${CARD('u')} c, n.text, n.at, n.audience, n.style from notes n join users u on u.id = n.user_id where n.expires > $2 and (u.id = $1 or u.id in (select b from follows where a = $1 and status = 'ok')) and ${VIS('u', '$1')} and (n.audience = 'followers' or u.id = $1 or exists (select 1 from follows where a = u.id and b = $1 and status = 'ok')) order by (u.id = $1) desc, n.at desc limit 60`, [ctx.uid, Date.now()])).map((x) => ({ user: x.c, text: x.text, at: x.at, audience: x.audience, style: x.style })) };
   },
   async setNote(ctx, a) {
     const text = clean(a.text, 60, true), t = Date.now();
     if (!text) throw bad('Write a short note.');
-    await q('insert into notes values ($1,$2,$3,$4,$5) on conflict (user_id) do update set audience = excluded.audience, text = excluded.text, at = excluded.at, expires = excluded.expires', [ctx.uid, text, t, t + DAY, a.audience === 'mutual' ? 'mutual' : 'followers']);
+    const st = style(a.style); if (a.song) st.song = await song(ctx.uid, a.song);
+    await q('insert into notes (user_id, text, at, expires, audience, style) values ($1,$2,$3,$4,$5,$6) on conflict (user_id) do update set style = excluded.style, audience = excluded.audience, text = excluded.text, at = excluded.at, expires = excluded.expires', [ctx.uid, text, t, t + DAY, a.audience === 'mutual' ? 'mutual' : 'followers', JSON.stringify(st)]);
     return { ok: true };
   },
   async deleteNote(ctx) { await q('delete from notes where user_id = $1', [ctx.uid]); return { ok: true }; },

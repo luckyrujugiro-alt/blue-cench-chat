@@ -39,12 +39,11 @@ def s_private_follow():
     assert b.locator('.prof-btns .btn:has-text("Following")').count() == 1, 'follow not accepted'
 
 def s_note():
-    a.goto(BASE + '#/messages'); a.wait_for_selector('.notes')
-    a.click('.note-b.prompt')
+    a.goto(BASE + '#/messages'); a.click('.sb-n.ask')
     a.wait_for_selector('.dlg input.fld')
     a.fill('.dlg input.fld', 'Golden hour at Nyamirambo')
     a.click('.dlg .btn.primary')
-    a.wait_for_selector('.note-b.mine:has-text("Golden hour")', timeout=5000)
+    a.wait_for_selector('.sb-n:has-text("Golden hour")', timeout=5000)
     sh(a, '03-note')
 
 def s_save_reply_edit():

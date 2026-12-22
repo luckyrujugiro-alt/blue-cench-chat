@@ -162,7 +162,7 @@ export function CommentRow({ c, post, onReply, onRemoved, nested }) {
       <a href={'#/u/' + c.user.username} aria-label={c.user.username}><Avatar user={c.user} size={nested ? 26 : 34} /></a>
       <div class="cm-body">
         <p>
-          <a class="uname" href={'#/u/' + c.user.username}>{c.user.username}{c.user.verified && <Verified />}</a> <span class="cm-t"><Rich text={c.text} /></span>
+          <a class="uname" href={'#/u/' + c.user.username}>{c.user.username}{c.user.verified && <Verified k={c.user.verified} />}</a> <span class="cm-t"><Rich text={c.text} /></span>
         </p>
         <div class="cm-meta">
           <span>{timeAgo(c.at)}</span>

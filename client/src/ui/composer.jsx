@@ -5,6 +5,8 @@ import { readVideo } from '../lib/video.js';
 import { app, bus, openOverlay, openers, toast, go } from '../state.js';
 import { cx } from './common.jsx';
 import { Dialog } from './overlays.jsx';
+import { BGS, textStyle } from './storyart.jsx';
+import { FONTS, fontCss } from '../state.js';
 import { resizeImage, readDataUrl } from '../lib/image.js';
 
 const FILTERS = ['none', 'aqua', 'dusk', 'noir', 'vivid', 'fade', 'warm', 'cool', 'sepia', 'pop'];
@@ -18,6 +20,7 @@ function Composer({ close }) {
   const [caption, setCaption] = useState('');
   const [place, setPlace] = useState('');
   const [off, setOff] = useState(false), [aud, setAud] = useState(app.me.private ? 'followers' : 'all');
+  const [song, setSong] = useState(null), [look, setLook] = useState({});
   const [busy, setBusy] = useState('');
   const [drag, setDrag] = useState(false);
   const fileRef = useRef();
@@ -53,7 +56,7 @@ function Composer({ close }) {
         media.push({ id: up.id, poster, alt: items[k].alt, filter: items[k].filter });
       }
       setBusy('Sharing');
-      const post = await api.createPost({ media, caption, location: place, commentsOff: off, audience: aud });
+      const post = await api.createPost({ media, caption, location: place, commentsOff: off, audience: aud, song, style: items.length ? undefined : look });
       bus.emit('newpost', post);
       close();
       go('#/');
@@ -63,14 +66,15 @@ function Composer({ close }) {
       setBusy('');
     }
   }
+  const music = <div class="row-btns"><button type="button" class="btn ghost sm" onClick={() => openers.pickSong(setSong)}><I n="music" s={16} /> {song ? song.title : 'Add a song'}</button>{song && <button type="button" class="btn ghost sm" onClick={() => setSong(null)}>Remove song</button>}</div>;
   const picker = <input ref={fileRef} type="file" accept="image/*,video/*" multiple hidden onChange={(e) => { add(e.target.files); e.target.value = ''; }} />;
 
   if (!items.length) {
     return (
       <Dialog title="New post" close={close} footer={caption.trim() && <button type="button" class="btn primary block" disabled={!!busy} onClick={share}>{busy || 'Share text post'}</button>}>
         {picker}
-        <textarea class="fld say-t" rows={3} maxLength={2200} placeholder="Write something, or add photos below" value={caption} onInput={(e) => setCaption(e.target.value)} aria-label="Post text" />
-        {caption.trim() && <Audience v={aud} set={setAud} />}
+        <textarea class={cx('fld say-t', look.bg)} style={look.bg ? { ...textStyle(look), textAlign: 'center' } : undefined} rows={look.bg ? 5 : 3} maxLength={2200} placeholder="Write something, or add photos below" value={caption} onInput={(e) => setCaption(e.target.value)} aria-label="Post text" />
+        {caption.trim() && <><div class="lbl">Design</div><div class="bgpick left">{['', ...BGS].map((b) => <button key={b} type="button" class={cx('bgdot', b || 'nb', (look.bg || '') === b && 'on')} aria-label={b ? 'Background ' + b.slice(1) : 'No background'} onClick={() => setLook({ ...look, bg: b || undefined })} />)}</div>{look.bg && <div class="font-r">{Object.entries(FONTS).map(([k, [l]]) => <button key={k} type="button" class={cx((look.font || 'figtree') === k && 'on')} style={{ fontFamily: fontCss(k) }} onClick={() => setLook({ ...look, font: k })}>{l}</button>)}</div>}{music}<Audience v={aud} set={setAud} /></>}
         <div class={cx('drop', 'big', drag && 'over')} onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)} onDrop={(e) => { e.preventDefault(); setDrag(false); add(e.dataTransfer.files); }}>
           <I n="images" s={46} />
           <h3>{busy || 'Drag photos or videos here'}</h3>
@@ -117,6 +121,7 @@ function Composer({ close }) {
           <input id="cp-loc" class="fld" maxLength={80} placeholder="Add a place (optional)" value={place} onInput={(e) => setPlace(e.target.value)} />
           <label class="lbl" for="cp-alt">Alt text for this photo</label>
           <input id="cp-alt" class="fld" maxLength={300} placeholder="Describe the photo for people who cannot see it" value={it.alt} onInput={(e) => patch({ alt: e.target.value })} />
+          <div class="lbl">Song</div>{music}
           <Audience v={aud} set={setAud} />
           <label class="switch-row"><span>Turn off commenting</span><input type="checkbox" class="switch" checked={off} onChange={(e) => setOff(e.target.checked)} /></label>
           <button type="button" class="btn primary block" disabled={!!busy} onClick={share}>{busy || 'Share'}</button>

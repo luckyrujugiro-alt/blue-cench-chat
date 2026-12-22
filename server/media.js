@@ -26,9 +26,9 @@ export function sniff(b, hint = '') {
   if (s.startsWith('ID3') || (b[0] === 0xff && (b[1] & 0xe0) === 0xe0)) return 'audio/mpeg';
   return 'application/octet-stream';
 }
-export async function upload(req, uid, qs) {
+export async function upload(req, uid, qs, pro) { // Pro accounts may store files four times as big
   const want = ['image', 'video', 'audio', 'file'].includes(qs.get('kind')) ? qs.get('kind') : 'image';
-  const max = LIMITS[want];
+  const max = LIMITS[want] * (pro && want !== 'image' ? 4 : 1);
   const tooBig = () => new AppError('too_large', `That file is too big. The limit is ${Math.round(max / MB)} MB.`);
   if (Number(req.headers['content-length'] || 0) > max) throw tooBig();
   const key = rid(28), dest = file(key), tmp = dest + '.part';

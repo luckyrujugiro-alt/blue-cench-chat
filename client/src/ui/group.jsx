@@ -1,10 +1,10 @@
 import { useState, useEffect, useRef } from 'preact/hooks';
 import { I } from '../lib/icons.jsx';
-import { api, uploadImage } from '../api.js';
+import { api, uploadImage, kv } from '../api.js';
 import { app, bus, useBus, useLoad, useInfinite, openOverlay, openers, open, toast, go } from '../state.js';
 import { cx, Img, Avatar, Verified, Spinner, Sentinel, Empty, ErrorBox, useDebounced, copyText } from './common.jsx';
 import { Dialog, actionSheet, confirmBox } from './overlays.jsx';
-import { cropSquare } from '../lib/image.js';
+import { cropSquare, resizeImage } from '../lib/image.js';
 
 const err = (e) => toast(e.message, 'error');
 export function PeoplePicker({ sel, setSel, skip = [] }) {
@@ -14,7 +14,7 @@ export function PeoplePicker({ sel, setSel, skip = [] }) {
   return (<>
     {sel.length > 0 && <div class="chips">{sel.map((u) => <button key={u.id} type="button" class="chip btn-chip" onClick={() => toggle(u)} aria-label={'Remove ' + u.username}>{u.username} ×</button>)}</div>}
     <div class="dlg-search"><I n="search" s={18} /><input type="search" placeholder="Search people" value={q} onInput={(e) => setQ(e.target.value)} aria-label="Search people" /></div>
-    {!R.data ? <Spinner /> : R.data.filter((u) => !skip.includes(u.id)).map((u) => <label class="urow pickc" key={u.id}><Avatar user={u} size={42} /><span class="urow-t"><b class="uname">{u.username}{u.verified && <Verified />}</b><span class="muted">{u.name}</span></span><input type="checkbox" checked={sel.some((x) => x.id === u.id)} onChange={() => toggle(u)} /></label>)}
+    {!R.data ? <Spinner /> : R.data.filter((u) => !skip.includes(u.id)).map((u) => <label class="urow pickc" key={u.id}><Avatar user={u} size={42} /><span class="urow-t"><b class="uname">{u.username}{u.verified && <Verified k={u.verified} />}</b><span class="muted">{u.name}</span></span><input type="checkbox" checked={sel.some((x) => x.id === u.id)} onChange={() => toggle(u)} /></label>)}
     {R.data && !R.data.length && <p class="muted pad">{dq ? 'No one found.' : 'Search for people by name or username.'}</p>}
   </>);
 }
@@ -84,7 +84,7 @@ openers.groupInfo = (start) => openOverlay(({ close }) => {
       <h3 class="sect">{c.members.length} members</h3>
       {c.can.add && <button type="button" class="sheet-i" onClick={() => openers.addPeople(c)}><I n="plus" s={20} /><span>Add people</span></button>}
       {c.members.length > 12 && <div class="dlg-search"><I n="search" s={18} /><input type="search" placeholder="Search members" value={q} onInput={(e) => setQ(e.target.value)} aria-label="Search members" /></div>}
-      {c.members.filter((m) => !t || m.name.toLowerCase().includes(t) || m.username.includes(t)).map((m) => <button type="button" class="urow-main pick" key={m.id} onClick={() => who(m)}><span class="pos"><Avatar user={m} size={42} />{m.online && <i class="on-dot" />}</span><span class="urow-t"><b class="uname">{m.name}{m.verified && <Verified />}{m.id === app.me.id && ' (you)'}</b><span class="muted">@{m.username}</span></span>{ROLE[m.role] && <span class="chip">{ROLE[m.role]}</span>}</button>)}
+      {c.members.filter((m) => !t || m.name.toLowerCase().includes(t) || m.username.includes(t)).map((m) => <button type="button" class="urow-main pick" key={m.id} onClick={() => who(m)}><span class="pos"><Avatar user={m} size={42} />{m.online && <i class="on-dot" />}</span><span class="urow-t"><b class="uname">{m.name}{m.verified && <Verified k={m.verified} />}{m.id === app.me.id && ' (you)'}</b><span class="muted">@{m.username}</span></span>{ROLE[m.role] && <span class="chip">{ROLE[m.role]}</span>}</button>)}
       <button type="button" class="sheet-i danger" onClick={() => open('report', { kind: 'group', id: c.id, what: 'group' })}><I n="flag" s={20} /><span>Report group</span></button>
       <button type="button" class="sheet-i danger" onClick={async () => { if (await confirmBox({ title: 'Leave this group?', text: c.role === 'owner' && c.members.length > 1 ? 'The next admin becomes the owner.' : 'You will stop getting its messages.', ok: 'Leave', danger: true })) api.leaveGroup({ id: c.id }).then(() => { close(); go('#/messages'); toast('You left ' + c.title); }, err); }}><I n="logout" s={20} /><span>Leave group</span></button>
     </Dialog>
@@ -92,14 +92,16 @@ openers.groupInfo = (start) => openOverlay(({ close }) => {
 }, { label: 'Group details' });
 openers.addPeople = (c) => openOverlay(({ close }) => { const [sel, setSel] = useState([]); return <Dialog title="Add people" close={close} footer={<button type="button" class="btn primary block" disabled={!sel.length} onClick={() => api.addMembers({ id: c.id, members: sel.map((u) => u.id) }).then((r) => { close(); toast(r.added + ' added' + (r.skipped ? '. ' + r.skipped + ' only join groups made by people they follow.' : '')); }, err)}>Add</button>}><PeoplePicker sel={sel} setSel={setSel} skip={c.members.map((m) => m.id)} /></Dialog>; }, { label: 'Add people' });
 
+export const WALLS = ['w10', 'w8', 'w9', 'w11', 'w12', 'w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'w7'], PROW = ['w20', 'w21', 'w22', 'w23'];
 const COL = ['', '#2468e8', '#0f8f7f', '#7a4be0', '#c2347d', '#c4541a', '#2f7d32', '#475569'];
 openers.chatLook = (c) => openOverlay(({ close }) => {
-  const [l, setL] = useState(c.look || {});
+  const [l, setL] = useState(c.look || {}), file = useRef();
   const set = (o) => { const n = { ...l, ...o }; for (const k in n) if (!n[k]) delete n[k]; setL(n); api.setConv({ id: c.id, look: n }).catch(err); };
   return (
     <Dialog title="Wallpaper and colours" close={close}>
       <p class="muted">Only you see these changes.</p>
-      <div class="lbl">Wallpaper</div><div class="walls">{['', 'w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'w7'].map((w) => <button key={w} type="button" class={cx('wall', w, (l.wall || '') === w && 'on')} aria-pressed={(l.wall || '') === w} aria-label={w ? 'Wallpaper ' + w.slice(1) : 'No wallpaper'} onClick={() => set({ wall: w })} />)}</div>
+      <div class="lbl">Wallpaper</div><div class="walls">{['', ...WALLS, ...PROW].map((w) => <button key={w} type="button" class={cx('wall', w, (l.wall || '') === w && 'on')} aria-pressed={(l.wall || '') === w} aria-label={w ? 'Wallpaper ' + w.slice(1) : 'No wallpaper'} onClick={() => (PROW.includes(w) && !app.me.pro ? (close(), go('#/pro')) : set({ wall: w }))}>{PROW.includes(w) && !app.me.pro && <I n="crown" s={18} />}</button>)}</div>
+      <div class="row-btns"><button type="button" class="btn ghost sm" onClick={() => file.current.click()}><I n="image" s={16} /> Use a photo</button><button type="button" class="btn ghost sm" onClick={() => kv.set('wall:' + c.id, null).then(() => bus.emit('wall'))}>Remove photo</button><input ref={file} type="file" accept="image/*" hidden onChange={async (e) => { const f = e.target.files[0]; if (!f) return; try { await kv.set('wall:' + c.id, (await resizeImage(f, 1600, 0.8)).blob); bus.emit('wall'); toast('Wallpaper changed'); } catch (x) { err(x); } }} /></div>
       <div class="lbl">Bubble colour</div><div class="bgpick left">{COL.map((k) => <button key={k} type="button" class={cx('bgdot', (l.accent || '') === k && 'on')} style={{ background: k || 'var(--accent)' }} aria-pressed={(l.accent || '') === k} aria-label={k ? 'Colour ' + k : 'Standard colour'} onClick={() => set({ accent: k })} />)}</div>
       <div class="lbl">Bubble shape</div><div class="seg-tabs">{[['', 'Round'], ['soft', 'Soft'], ['square', 'Square']].map(([v, n]) => <button key={v} type="button" class={cx('tab', (l.shape || '') === v && 'on')} onClick={() => set({ shape: v })}>{n}</button>)}</div>
       <button type="button" class="btn ghost" onClick={() => { setL({}); api.setConv({ id: c.id, look: {} }).catch(err); }}>Reset to standard</button>

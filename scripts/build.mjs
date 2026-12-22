@@ -18,14 +18,14 @@ fs.rmSync(DIST, { recursive: true, force: true });
 fs.mkdirSync(path.join(DIST, 'fonts'), { recursive: true });
 const put = (f, d) => fs.writeFileSync(path.join(DIST, f), d), v = { js: hash(js), css: hash(css), boot: hash(boot) };
 put('app.js', js); put('app.css', css); put('boot.js', boot); put('emoji.json', emoji);
-for (const f of ['favicon.svg', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png']) fs.copyFileSync(P('client', f), path.join(DIST, f));
-for (const f of ['figtree']) fs.copyFileSync(P('client/fonts', f + '.woff2'), path.join(DIST, 'fonts', f + '.woff2'));
+for (const f of ['favicon.svg', 'doodle.svg', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png']) fs.copyFileSync(P('client', f), path.join(DIST, f));
+for (const f of fs.readdirSync(P('client/fonts'))) fs.copyFileSync(P('client/fonts', f), path.join(DIST, 'fonts', f));
 const html = fs.readFileSync(P('client/index.template.html'), 'utf8').replace('<!--HEAD-->', `<link rel="stylesheet" href="/app.css?v=${v.css}">\n<script src="/boot.js?v=${v.boot}"></script>\n<script src="/app.js?v=${v.js}" defer></script>`);
 put('index.html', html);
-put('sw.js', fs.readFileSync(P('client/sw.js'), 'utf8').replace('__VERSION__', hash(html + emoji)).replace('__SHELL__', JSON.stringify(['/', `/app.js?v=${v.js}`, `/app.css?v=${v.css}`, `/boot.js?v=${v.boot}`, '/fonts/figtree.woff2', '/favicon.svg', '/manifest.webmanifest', '/icon-192.png', '/emoji.json'])));
+put('sw.js', fs.readFileSync(P('client/sw.js'), 'utf8').replace('__VERSION__', hash(html + emoji)).replace('__SHELL__', JSON.stringify(['/', `/app.js?v=${v.js}`, `/app.css?v=${v.css}`, `/boot.js?v=${v.boot}`, '/fonts/figtree.woff2', '/favicon.svg', '/doodle.svg', '/manifest.webmanifest', '/icon-192.png', '/emoji.json'])));
 console.log(`built  app.js ${kb(js)}  app.css ${kb(css)}  emoji.json ${kb(emoji)}`);
 // The offline screen that is stored inside the Android app.
 const A = P('android/assets'); fs.rmSync(A, { recursive: true, force: true }); fs.mkdirSync(path.join(A, 'fonts'), { recursive: true });
 const putA = (f, d) => fs.writeFileSync(path.join(A, f), d);
-putA('nearby.js', await bundle('client/src/nearby-main.jsx')); putA('app.css', css); putA('boot.js', boot); putA('emoji.json', emoji); fs.copyFileSync(P('client/fonts/figtree.woff2'), path.join(A, 'fonts/figtree.woff2')); fs.copyFileSync(P('client/favicon.svg'), path.join(A, 'favicon.svg'));
+putA('nearby.js', await bundle('client/src/nearby-main.jsx')); putA('app.css', css); putA('boot.js', boot); putA('emoji.json', emoji); for (const f of fs.readdirSync(P('client/fonts'))) fs.copyFileSync(P('client/fonts', f), path.join(A, 'fonts', f)); for (const f of ['favicon.svg', 'doodle.svg']) fs.copyFileSync(P('client', f), path.join(A, f));
 putA('index.html', '<!doctype html><html lang="en" data-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#04070d"><title>Blue Cench</title><link rel="stylesheet" href="/app.css"><script src="/boot.js"></script></head><body><div id="app"></div><script src="/nearby.js"></script></body></html>');

@@ -7,9 +7,13 @@ import { cx, Img, Media, Avatar, Verified, Spinner, Sentinel } from './common.js
 import { Dialog, confirmBox, actionSheet } from './overlays.jsx';
 import { resizeImage, readDataUrl } from '../lib/image.js';
 import { timeAgo, plural } from '../lib/format.js';
+import { StoryArt, Stickers, Words, BGS, textStyle } from './storyart.jsx';
+import { Fx } from './fx.jsx';
+import { SongChip, playSong, stopSong } from './song.jsx';
+import { EmojiPicker } from './emoji.jsx';
+import { FONTS, fontCss } from '../state.js';
 
 const SECONDS = 5; // how long each story stays on screen
-const BGS = ['g1', 'g2', 'g3', 'g4', 'g5', 'g6', 'g7', 'g8'];
 
 function StoryViewer({ close, userId, highlightId }) {
   const [group, setGroup] = useState(null); // { user, items, title }
@@ -67,6 +71,7 @@ function StoryViewer({ close, userId, highlightId }) {
     }
   }, [st && st.id]);
 
+  useEffect(() => { if (st?.style?.song) playSong(st.style.song, st.id).catch(() => stopSong()); return stopSong; }, [st && st.id]);
   function nextUser() {
     if (highlightId || qi.current >= queue.current.length - 1) return close();
     qi.current++;
@@ -166,7 +171,7 @@ function StoryViewer({ close, userId, highlightId }) {
           <div class="sv-head">
             <a href={'#/u/' + group.user.username} class="sv-who" onClick={() => close()}>
               <Avatar user={group.user} size={34} />
-              <b>{group.user.username}{group.user.verified && <Verified />}</b>
+              <b>{group.user.username}{group.user.verified && <Verified k={group.user.verified} />}</b>
               <span>{highlightId ? group.title : timeAgo(st.at)}</span>
             </a>
             <button type="button" class="sv-pp" onClick={() => setPaused((p) => !p)} aria-label={paused ? 'Play' : 'Pause'}><I n={paused ? 'play' : 'pause'} s={20} /></button>
@@ -180,12 +185,13 @@ function StoryViewer({ close, userId, highlightId }) {
             <>
               <span class="sv-blur"><Img id={st.media.poster || st.media.id} alt="" class={'f-' + (st.media.filter || 'none')} /></span>
               <Media m={st.media} auto paused={paused} alt={st.media.alt || 'Story by ' + group.user.username} class={cx('sv-img', 'f-' + (st.media.filter || 'none'))} />
-              {st.text && <p class="sv-cap">{st.text}</p>}
+              {st.style?.fx && <Fx k={st.style.fx} />}{st.text && <p class="sv-cap" style={textStyle(st.style)}><Words text={st.text} s={st.style} /></p>}<Stickers list={st.style?.stickers} />
             </>
           ) : (
-            <div class={cx('sv-text', st.bg)}><p>{st.text}</p></div>
+            <StoryArt key={st.id} st={st} />
           )}
         </div>
+        {st.style?.song && <div class="sv-song"><SongChip s={st.style.song} id={st.id} /></div>}
         <div class="sv-foot">
           {own ? (
             <button type="button" class="sv-seen" onClick={() => { setPaused(true); openers.viewers(st); }}>
@@ -207,71 +213,50 @@ openers.stories = (a) => openOverlay(({ close }) => <StoryViewer userId={a.userI
 openers.highlight = (a) => openOverlay(({ close }) => <StoryViewer highlightId={a.id} userId={app.me.id} close={close} />, { kind: 'full', label: 'Highlight', sticky: true });
 
 // ---------- new story ----------
+const FXN = [['', 'None'], ['snow', 'Snow'], ['lights', 'Festive lights'], ['hearts', 'Hearts'], ['confetti', 'Confetti'], ['stars', 'Stars'], ['fire', 'Fire'], ['bubbles', 'Bubbles']], MVN = [['', 'Still'], ['pop', 'Pop'], ['wave', 'Wave'], ['glow', 'Glow'], ['slide', 'Slide'], ['type', 'Typing']], INK = ['#ffffff', '#0b1020', '#ffd257', '#ff4a8b', '#39e0a4', '#38a8ff', '#c9a4ff', '#ff8a3c'];
 function StoryComposer({ close }) {
-  const [mode, setMode] = useState('photo');
-  const [pic, setPic] = useState(null);
-  const [text, setText] = useState('');
-  const [bg, setBg] = useState('g1');
-  const [busy, setBusy] = useState(false);
-  const fileRef = useRef();
-  async function choose(e) {
-    const f = e.target.files[0];
-    e.target.value = '';
+  const [pic, setPic] = useState(null), [text, setText] = useState(''), [bg, setBg] = useState('g9'), [s, setS] = useState({ stickers: [] }), [tool, setTool] = useState('bg'), [busy, setBusy] = useState(false), file = useRef(), stage = useRef(), set = (o) => setS((x) => ({ ...x, ...o }));
+  useEffect(() => stopSong, []);
+  async function choose(f) {
     if (!f) return;
     try {
       if (/^video/.test(f.type)) { const v = await readVideo(f); if (v.dur > 60) throw new Error('Story videos can be up to 60 seconds long.'); setPic({ blob: f, video: v, w: v.w, h: v.h, url: await readDataUrl(v.poster) }); return; }
-      const r = await resizeImage(f, 1280);
-      setPic({ ...r, url: await readDataUrl(r.blob) });
+      const r = await resizeImage(f, 1280); setPic({ ...r, url: await readDataUrl(r.blob) });
     } catch (er) { toast(er.message, 'error'); }
   }
-  const ready = mode === 'photo' ? !!pic : text.trim().length > 0;
-  async function share() {
-    setBusy(true);
-    try {
-      if (mode === 'photo') {
-        const poster = pic.video && (await uploadImage(pic.video.poster, pic.video.pw, pic.video.ph)).id;
-        const up = pic.video ? await uploadFile(pic.blob, { kind: 'video', w: pic.w, h: pic.h, dur: pic.video.dur }) : await uploadImage(pic.blob, pic.w, pic.h);
-        await api.createStory({ media: { id: up.id, poster, alt: '' }, text });
-      } else await api.createStory({ text, bg });
-      bus.emit('story-posted');
-      close();
-      toast('Added to your story');
-    } catch (er) {
-      toast(er.message, 'error');
-      setBusy(false);
-    }
+  const camera = () => openers.camera({ label: 'Use', done: (x) => choose(x.file || x.blob) });
+  function drag(e, i) { // move a sticker with a finger or the mouse; dropping it outside removes it
+    e.preventDefault(); const b = stage.current.getBoundingClientRect(), mv = (v) => set({ stickers: s.stickers.map((x, k) => (k === i ? { ...x, x: (v.clientX - b.left) / b.width, y: (v.clientY - b.top) / b.height } : x)) });
+    const up = (v) => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); const x = (v.clientX - b.left) / b.width, y = (v.clientY - b.top) / b.height; if (x < -0.02 || y < -0.02 || x > 1.02 || y > 1.02) setS((o) => ({ ...o, stickers: o.stickers.filter((_, k) => k !== i) })); }; addEventListener('pointermove', mv); addEventListener('pointerup', up);
   }
+  const ready = pic || text.trim() || s.stickers.length;
+  async function share() {
+    setBusy(true); stopSong();
+    try {
+      const o = { text, style: { ...s, song: undefined }, song: s.song };
+      if (pic) { const poster = pic.video && (await uploadImage(pic.video.poster, pic.video.pw, pic.video.ph)).id, up = pic.video ? await uploadFile(pic.blob, { kind: 'video', w: pic.w, h: pic.h, dur: pic.video.dur }) : await uploadImage(pic.blob, pic.w, pic.h); await api.createStory({ ...o, media: { id: up.id, poster, alt: '' } }); } else await api.createStory({ ...o, bg });
+      bus.emit('story-posted'); close(); toast('Added to your story');
+    } catch (er) { toast(er.message, 'error'); setBusy(false); }
+  }
+  const row = (list, k) => <div class="opt-r">{list.map(([v, l]) => <button key={v} type="button" class={cx((s[k] || '') === v && 'on')} aria-pressed={(s[k] || '') === v} onClick={() => set({ [k]: v })}>{l}</button>)}</div>;
   return (
-    <Dialog title="New story" close={close} footer={<button type="button" class="btn primary block" disabled={!ready || busy} onClick={share}>{busy ? 'Sharing' : 'Share to your story'}</button>}>
-      <div class="seg-tabs" role="tablist">
-        <button type="button" role="tab" aria-selected={mode === 'photo'} class={cx('tab', mode === 'photo' && 'on')} onClick={() => setMode('photo')}><I n="image" s={18} /> Photo or video</button>
-        <button type="button" role="tab" aria-selected={mode === 'text'} class={cx('tab', mode === 'text' && 'on')} onClick={() => setMode('text')}><I n="type" s={18} /> Text</button>
-      </div>
-      {mode === 'photo' ? (
-        <div class="sc-body">
-          <input ref={fileRef} type="file" accept="image/*,video/*" hidden onChange={choose} />
-          {pic ? (
-            <div class="sc-prev"><img src={pic.url} alt="Story preview" /></div>
-          ) : (
-            <button type="button" class="drop" onClick={() => fileRef.current.click()}><I n="camera" s={34} /><span>Choose a photo or video</span></button>
-          )}
-          {pic && <button type="button" class="btn ghost sm" onClick={() => fileRef.current.click()}>Choose another</button>}
-          <input class="fld" maxLength={200} placeholder="Add a short caption (optional)" value={text} onInput={(e) => setText(e.target.value)} aria-label="Caption" />
-        </div>
-      ) : (
-        <div class="sc-body">
-          <div class={cx('sc-text', bg)}>
-            <textarea maxLength={200} placeholder="Type something" value={text} onInput={(e) => setText(e.target.value)} aria-label="Story text" data-autofocus />
-          </div>
-          <div class="bgpick" role="radiogroup" aria-label="Background">
-            {BGS.map((b) => <button key={b} type="button" role="radio" aria-checked={bg === b} aria-label={'Background ' + b.slice(1)} class={cx('bgdot', b, bg === b && 'on')} onClick={() => setBg(b)} />)}
-          </div>
-        </div>
-      )}
+    <Dialog wide title="New story" close={close} footer={null}>
+      <input ref={file} type="file" accept="image/*,video/*" hidden onChange={(e) => { choose(e.target.files[0]); e.target.value = ''; }} />
+      <div class="sd"><div class={cx('sd-s', !pic && 'sv-text', !pic && bg)} ref={stage}>
+          {pic && <><img class="sd-b" src={pic.url} alt="" /><img class="sd-i" src={pic.url} alt="Story preview" /></>}{s.fx && <Fx key={s.fx} k={s.fx} />}
+          <textarea class={cx(s.move && s.move !== 'wave' && 'mv-' + s.move)} style={textStyle(s)} maxLength={200} rows={3} placeholder="Type something" value={text} onInput={(e) => setText(e.target.value)} aria-label="Story text" data-autofocus /><Stickers list={s.stickers} onDown={drag} />{s.song && <div class="sv-song"><SongChip s={s.song} id="draft" /></div>}</div>
+        <div class="sd-t"><div class="row-btns"><button type="button" class="btn ghost" onClick={camera}><I n="camera" s={18} /> Camera</button><button type="button" class="btn ghost" onClick={() => file.current.click()}><I n="image" s={18} /> Photo or video</button>{pic && <button type="button" class="btn ghost" onClick={() => setPic(null)}>Remove photo</button>}</div>
+          <div class="sd-m" role="tablist">{[['bg', 'palette', 'Colour'], ['font', 'type', 'Font'], ['move', 'bolt', 'Motion'], ['fx', 'spark', 'Effects'], ['stk', 'smile', 'Stickers'], ['song', 'music', 'Song']].map(([k, ic, l]) => <button key={k} type="button" role="tab" aria-selected={tool === k} class={cx(tool === k && 'on')} onClick={() => setTool(k)}><I n={ic} s={20} />{l}</button>)}</div>
+          {tool === 'bg' && <>{!pic && <><div class="lbl">Background</div><div class="bgpick left">{BGS.map((b) => <button key={b} type="button" aria-label={'Background ' + b.slice(1)} class={cx('bgdot', b, bg === b && 'on')} onClick={() => setBg(b)} />)}</div></>}<div class="lbl">Text colour</div><div class="bgpick left">{INK.map((c) => <button key={c} type="button" class={cx('bgdot', (s.color || '#ffffff') === c && 'on')} style={{ background: c }} aria-label={'Text colour ' + c} onClick={() => set({ color: c })} />)}</div><div class="lbl">Text position</div>{row([['left', 'Left'], ['', 'Middle'], ['right', 'Right']], 'align')}</>}
+          {tool === 'font' && <div class="font-r">{Object.entries(FONTS).map(([k, [l]]) => <button key={k} type="button" class={cx((s.font || 'figtree') === k && 'on')} style={{ fontFamily: fontCss(k) }} onClick={() => set({ font: k })}>{l}</button>)}</div>}
+          {tool === 'move' && row(MVN, 'move')}{tool === 'fx' && row(FXN, 'fx')}
+          {tool === 'stk' && <><p class="muted small">Tap to add. Drag it on the story, or drag it off to remove it.</p><EmojiPicker onPick={(e) => s.stickers.length < 12 && set({ stickers: [...s.stickers, { e, x: 0.3 + Math.random() * 0.4, y: 0.2 + Math.random() * 0.25, s: 1.3 }] })} /></>}
+          {tool === 'song' && <div class="row-btns"><button type="button" class="btn ghost" onClick={() => openers.pickSong((x) => set({ song: x }))}><I n="music" s={18} /> {s.song ? 'Change the song' : 'Choose a song'}</button>{s.song && <button type="button" class="btn ghost" onClick={() => set({ song: null })}>Remove</button>}</div>}
+          <button type="button" class="btn primary block sd-go" disabled={!ready || busy} onClick={share}>{busy ? 'Sharing' : 'Share to your story'}</button></div></div>
     </Dialog>
   );
 }
-openers.storyComposer = () => openOverlay(({ close }) => <StoryComposer close={close} />, { label: 'New story' });
+openers.storyComposer = () => openOverlay(({ close }) => <StoryComposer close={close} />, { label: 'New story', sticky: true });
 
 // ---------- new highlight ----------
 function NewHighlight({ close, preselect, edit }) {

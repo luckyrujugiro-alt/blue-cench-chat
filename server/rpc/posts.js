@@ -1,9 +1,9 @@
 import { q, one, tx } from '../db.js';
 import { bad, notFound, forbidden, rid, clean, tagsOf, mentionsOf, limit } from '../util.js';
-import { CARD, REL, NOBLOCK, VIS, RING, notify, unnotify, claimMedia, canSee, audit } from './shared.js';
+import { CARD, REL, NOBLOCK, VIS, RING, notify, unnotify, claimMedia, canSee, audit, song, style } from './shared.js';
 
 const FILTERS = ['none', 'aqua', 'dusk', 'noir', 'vivid', 'fade', 'warm', 'cool', 'sepia', 'pop'];
-const PV = `jsonb_build_object('id', p.id, 'user', ${CARD('u')} || jsonb_build_object('ring', ${RING('u', '$1')}), 'caption', p.caption, 'media', p.media, 'location', p.location,
+const PV = `jsonb_build_object('id', p.id, 'user', ${CARD('u')} || jsonb_build_object('ring', ${RING('u', '$1')}), 'caption', p.caption, 'media', p.media, 'location', p.location, 'song', p.song, 'style', p.style,
   'at', p.at, 'edited', p.edited, 'likes', p.like_count, 'comments', p.comment_count, 'views', case when p.user_id = $1 then p.views end, 'shares', p.shares, 'audience', p.audience, 'commentsOff', p.comments_off,
   'liked', exists (select 1 from post_likes where post_id = p.id and user_id = $1), 'saved', exists (select 1 from saves where post_id = p.id and user_id = $1)) v`;
 const SEEN = `(p.audience = 'all' or p.user_id = $1 or exists (select 1 from follows where a = $1 and b = p.user_id and status = 'ok'))`;
@@ -46,7 +46,7 @@ export const methods = {
     const caption = clean(a.caption, 2200), id = rid();
     if (!a.media?.length && !caption) throw bad('Write something, or add a photo or video.');
     const media = a.media?.length ? await picture(ctx.uid, a.media, 10, 'acct', ['image', 'video']) : [];
-    await q('insert into posts (id, user_id, caption, media, tags, location, at, comments_off, audience) values ($1,$2,$3,$4,$5,$6,$7,$8,$9)', [id, ctx.uid, caption, JSON.stringify(media), tagsOf(caption), clean(a.location, 80, true), Date.now(), !!a.commentsOff, a.audience === 'followers' ? 'followers' : 'all']);
+    await q('insert into posts (id, user_id, caption, media, tags, location, at, comments_off, audience, song, style) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)', [id, ctx.uid, caption, JSON.stringify(media), tagsOf(caption), clean(a.location, 80, true), Date.now(), !!a.commentsOff, a.audience === 'followers' ? 'followers' : 'all', a.song ? JSON.stringify(await song(ctx.uid, a.song)) : null, JSON.stringify(media.length ? {} : style(a.style))]);
     await mention(ctx, caption, id, null, new Set([ctx.uid]));
     return getPost(ctx, id);
   },

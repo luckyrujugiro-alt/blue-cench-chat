@@ -34,7 +34,7 @@ def s_signup():
 
 def open_create(pg, item):
     if MOBILE: pg.click('.tabbar button[aria-label=Create]')
-    else: pg.click('.side button.nv:has-text("Create")')
+    else: pg.click('.tbar [aria-label="Create"]')
     pg.wait_for_selector('.sheet')
     pg.click(f'.sheet-i:has-text("{item}")')
 
@@ -111,21 +111,11 @@ def s_notifs():
     assert n >= 3, f'expected >=3 notification rows, got {n}'
 
 def s_story():
-    open_create(a, 'Story')
-    a.wait_for_selector('.seg-tabs')
-    a.click('.seg-tabs .tab:has-text("Text")')
-    a.fill('.sc-text textarea', 'Good morning from the hills')
-    a.click('.bgdot.g3')
-    sh(a, '20-story-composer')
-    a.click('.dlg-f .btn.primary')
-    a.wait_for_selector('.dlg', state='detached', timeout=8000)
-    open_create(a, 'Story')
-    a.wait_for_selector('.seg-tabs')
-    a.set_input_files('.sc-body input[type=file]', ['test/imgs/wide.jpg'])
-    a.wait_for_selector('.sc-prev', timeout=8000)
-    a.fill('.sc-body .fld', 'Sunset')
-    a.click('.dlg-f .btn.primary')
-    a.wait_for_selector('.dlg', state='detached', timeout=8000)
+    open_create(a, 'Story'); a.wait_for_selector('.sd-s textarea')
+    a.fill('.sd-s textarea', 'Good morning from the hills'); a.click('.bgdot.g3'); a.click('.sd-m button:has-text("Motion")'); a.click('.opt-r button:has-text("Wave")')
+    sh(a, '20-story-composer'); a.click('.sd-go'); a.wait_for_selector('.dlg', state='detached', timeout=8000)
+    open_create(a, 'Story'); a.wait_for_selector('.sd-s textarea'); a.set_input_files('.dlg input[type=file]', ['test/imgs/wide.jpg'])
+    a.wait_for_selector('.sd-i', timeout=8000); a.fill('.sd-s textarea', 'Sunset'); a.click('.sd-go'); a.wait_for_selector('.dlg', state='detached', timeout=8000)
 
 def s_story_view():
     b.goto(BASE + '#/')

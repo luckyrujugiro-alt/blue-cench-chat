@@ -2,7 +2,7 @@ import { q, one, dbKind } from '../db.js';
 import { connections, redisOn, emit } from '../hub.js';
 import { mailOn } from '../mail.js';
 import { AppError, notFound, forbidden, bad, rid, clean, limit, likeEsc, DAY } from '../util.js';
-import { CARD, REL, NOBLOCK, audit } from './shared.js';
+import { CARD, REL, NOBLOCK, audit, notify } from './shared.js';
 import * as account from './account.js';
 import * as people from './people.js';
 import * as posts from './posts.js';
@@ -57,11 +57,23 @@ const admin = {
   async adminUsers(ctx, a) {
     staff(ctx);
     const off = Math.max(0, a.offset | 0), t = '%' + likeEsc(clean(a.q, 60, true).toLowerCase().replace(/^@/, '')) + '%';
-    const r = await q(`select ${CARD('u')} || jsonb_build_object('role', u.role, 'banned', u.banned, 'joined', u.created_at, 'seen', u.last_seen, 'followers', u.followers, 'posts', (select count(*)::int from posts where user_id = u.id), 'reports', (select count(*)::int from reports where kind = 'user' and target = u.id)) c
-      from users u where (u.username || ' ' || lower(u.name)) like $1 and ($3 = '' or ($3 = 'banned' and u.banned) or ($3 = 'staff' and u.role <> 'user')) order by u.created_at desc limit 31 offset $2`, [t, off, String(a.filter || '')]);
+    const r = await q(`select ${CARD('u')} || jsonb_build_object('role', u.role, 'num', u.num, 'source', u.source, 'online', u.online_until > (extract(epoch from now()) * 1000)::bigint, 'banned', u.banned, 'joined', u.created_at, 'seen', u.last_seen, 'followers', u.followers, 'posts', (select count(*)::int from posts where user_id = u.id), 'reports', (select count(*)::int from reports where kind = 'user' and target = u.id)) c
+      from users u where (u.username || ' ' || lower(u.name) || ' ' || u.num) like $1 and ($3 = '' or ($3 = 'banned' and u.banned) or ($3 = 'staff' and u.role <> 'user') or ($3 = 'tick' and u.verified) or ($3 = 'online' and u.online_until > (extract(epoch from now()) * 1000)::bigint)) order by u.created_at desc limit 31 offset $2`, [t, off, String(a.filter || '')]);
     return { items: r.slice(0, 30).map((x) => x.c), next: r.length > 30 ? off + 30 : null };
   },
-  async adminVerify(ctx, a) { staff(ctx); const u = await one('update users set verified = $2 where id = $1 returning username', [String(a.userId), !!a.on]); if (!u) throw notFound(); await audit(ctx, a.on ? 'Verified' : 'Removed verification', '@' + u.username); return { ok: true }; },
+  // Only the owner hands out ticks. A new tick also shows the account to more people for a week.
+  async adminVerify(ctx, a) { staff(ctx, true); await more.giveTick(ctx, String(a.userId), !!a.on, false); return { ok: true }; },
+  async adminGold(ctx, a) { staff(ctx, true); await more.giveTick(ctx, String(a.userId), !!a.on, true); return { ok: true }; },
+  async adminPeople(ctx) {
+    staff(ctx, true); const t = Date.now();
+    return { online: (await q(`select ${CARD('u')} || jsonb_build_object('num', u.num) c from users u where u.online_until > $1 and not u.banned order by u.last_seen desc limit 60`, [t])).map((x) => x.c),
+      fresh: (await q(`select ${CARD('u')} || jsonb_build_object('num', u.num, 'joined', u.created_at, 'source', u.source, 'online', u.online_until > $1) c from users u order by u.created_at desc limit 12`, [t])).map((x) => x.c),
+      sources: await q(`select source, count(*)::int n from users where source <> '' group by 1 order by 2 desc`),
+      ticks: await one(`select count(*) filter (where verified and not gold)::int blue, count(*) filter (where gold)::int gold, count(*) filter (where pro_until > $1)::int pro from users`, [t]),
+      money: await q(`select currency, sum(amount)::float "total", sum(amount) filter (where done_at > $1)::float "month", count(*)::int n from pro_requests where status = 'paid' group by 1 order by 2 desc`, [t - 30 * DAY]),
+      waiting: (await one(`select count(*)::int n from pro_requests where status = 'waiting'`)).n };
+  },
+  async adminExport(ctx) { staff(ctx, true); await audit(ctx, 'Exported the account list'); return { items: await q(`select num, username, name, role, verified, gold, banned, source, followers, created_at joined, last_seen seen from users order by created_at limit 100000`) }; },
   async adminBan(ctx, a) {
     staff(ctx); const u = await target(ctx, a.userId);
     await q('update users set banned = $2 where id = $1', [u.id, !!a.on]);

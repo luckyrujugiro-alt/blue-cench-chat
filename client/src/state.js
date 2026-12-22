@@ -34,7 +34,7 @@ export function applyTheme(pref = getThemePref()) {
   const light = pref === 'light' || (pref === 'system' && window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches);
   document.documentElement.dataset.theme = light ? 'light' : 'dark';
   const m = document.querySelector('meta[name=theme-color]');
-  if (m) m.setAttribute('content', light ? '#f2f6fc' : '#04070d');
+  if (m) m.setAttribute('content', light ? '#f2f6fc' : '#02040d');
 }
 export function setThemePref(pref) {
   try { localStorage.setItem(THEME_KEY, pref); } catch {}
@@ -44,6 +44,13 @@ export function setThemePref(pref) {
 // The device changed between light and dark: follow it at once, without a reload.
 if (window.matchMedia) matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => { if (getThemePref() === 'system') { applyTheme(); bus.emit('theme', 'system'); } });
 
+// ---------- the person's own look: font, moving effects, first screen. Kept on this device ----------
+export const FONTS = { figtree: ['Standard', '"Figtree"'], algerian: ['Algerian', 'Algerian,"BC algerian"'], poppins: ['Poppins', '"BC poppins"'], nunito: ['Nunito', '"BC nunito"'], playfair: ['Playfair', '"BC playfair"'], orbitron: ['Orbitron', '"BC orbitron"'], pacifico: ['Pacifico', '"BC pacifico"'], dancing: ['Dancing Script', '"BC dancing"'], caveat: ['Caveat', '"BC caveat"'], lobster: ['Lobster', '"BC lobster"'], bebas: ['Bebas Neue', '"BC bebas"'], righteous: ['Righteous', '"BC righteous"'], comic: ['Comic', '"BC comic"'], pixel: ['Pixel', '"BC pixel"'], mono: ['Typewriter', '"BC mono"'] };
+export const fontCss = (k) => (FONTS[k] || FONTS.figtree)[1] + ',system-ui,-apple-system,"Segoe UI",sans-serif';
+export const pref = (k, d = '') => { try { return localStorage.getItem('bc.' + k) ?? d; } catch { return d; } };
+export const setPref = (k, v) => { try { localStorage.setItem('bc.' + k, v); } catch {} applyLook(); bus.emit('look'); };
+export function applyLook() { const f = pref('font', 'figtree'), r = document.documentElement; if (f === 'figtree') r.style.removeProperty('--font'); else r.style.setProperty('--font', fontCss(f)); r.dataset.font = f; }
+
 // ---------- routing (hash based) ----------
 export function parseRoute(h = location.hash) {
   const p = String(h || '#/').replace(/^#\/?/, '').split('?')[0].split('/').filter(Boolean).map((x) => { try { return decodeURIComponent(x); } catch { return x; } });
@@ -51,7 +58,8 @@ export function parseRoute(h = location.hash) {
   if (!a) return { name: 'home' };
   if (a === 'explore') return { name: 'explore' };
   if (a === 'messages') return { name: 'messages', id: b || null };
-  if (['calls', 'stats', 'rewards', 'shop', 'business', 'help', 'nearby'].includes(a)) return { name: a };
+  if (a === 'groups') return { name: 'messages', id: null, only: 'group' };
+  if (['calls', 'stats', 'rewards', 'shop', 'business', 'help', 'nearby', 'stories', 'pro'].includes(a)) return { name: a };
   if (['join', 'verify', 'reset', 'product'].includes(a) && b) return { name: a, id: b };
   if (a === 'notifications') return { name: 'notifications' };
   if (a === 'saved') return { name: 'saved' };

@@ -26,7 +26,7 @@ with sync_playwright() as p:
         x = bub(B, 'Great'); x.hover(); x.locator('.bub-m').click(); B.click('.qr button >> nth=0'); A.wait_for_selector('.rx:has-text("❤️")')
         menu(A, 'Great', 'Edit'); A.fill('.t-input', 'Great, see you'); A.press('.t-input', 'Enter'); B.wait_for_selector('.bub:has-text("Great, see you"):has-text("edited")')
         b = B.locator('.bub.mine', has_text='Yes, at 5!').first; b.hover(); b.locator('.bub-m').click(); B.click('.sheet-i:has-text("Pin")'); A.wait_for_selector('.t-pin:has-text("Yes, at 5!")')
-        send(A, 'oops'); B.wait_for_selector('.bub:has-text("oops")'); menu(A, 'oops', 'Delete'); A.click('text=Delete for everyone'); B.wait_for_selector('.bub-in.gone')
+        send(A, 'oops'); B.wait_for_selector('.bub:has-text("oops")'); menu(A, 'oops', 'Delete'); A.click('text=Unsend for everyone'); B.wait_for_selector('.bub-in.gone')
         A.click('[aria-label="Chat options"]'); A.click('text=Search in chat'); A.fill('.t-find input', 'lake'); A.wait_for_selector('.t-hits button'); A.click('[aria-label="Close search"]')
     step('reply, react, edit, pin, delete for everyone, search', s4)
     def s5():
@@ -34,7 +34,7 @@ with sync_playwright() as p:
         with A.expect_file_chooser() as f: A.click('[aria-label="Attach"]'); A.click('text=Photo or video')
         f.value.set_files(['/tmp/f/p.jpg', '/tmp/f/v.mp4']); B.wait_for_selector('.bub-pic .play', timeout=20000); assert B.locator('.bub-pic').count() == 2
         B.click('.bub-pic >> nth=1'); time.sleep(1.2); t = B.evaluate("document.querySelector('.lb video').currentTime"); assert t > .2, t; B.click('.lb [aria-label=Close]')
-        with A.expect_file_chooser() as f: A.click('[aria-label="Attach"]'); A.click('text=Document')
+        with A.expect_file_chooser() as f: A.click('[aria-label="Attach"]'); A.click('text=File of any size')
         f.value.set_files('/tmp/f/notes.txt'); B.wait_for_selector('.bub-file:has-text("notes.txt")')
         A.click('[aria-label="Attach"]'); A.click('.sheet-i:has-text("Location")'); A.click('.dlg .btn:has-text("Share")'); B.wait_for_selector('.bub-file:has-text("-1.9441")')
     step('emoji, photo, video that plays, document, location', s5)
@@ -50,7 +50,7 @@ with sync_playwright() as p:
     step('voice note: record, listen, send, play with sound, speed, cancel', s6)
     def s7():
         A.goto(BASE + '/#/messages'); A.click('[aria-label="New message"]'); A.click('.sheet-i:has-text("New group")'); A.fill('#g-t', 'Lake trip'); A.fill('.dlg input[type=search]', 'jonas'); A.click('.pickc:has-text("jonas")'); A.fill('.dlg input[type=search]', 'keza'); A.click('.pickc:has-text("keza")'); A.click('text=Create group'); A.wait_for_selector('.t-who:has-text("3 members")')
-        send(A, 'Hello @keza'); C.click('.tabbar [aria-label=Messages]'); C.click('.conv:has-text("Lake trip")'); C.wait_for_selector('.bub:has-text("Hello @keza")'); shot(C, '07-group-phone')
+        send(A, 'Hello @keza'); C.click('.tabbar [aria-label=Chats]'); C.click('.conv:has-text("Lake trip")'); C.wait_for_selector('.bub:has-text("Hello @keza")'); shot(C, '07-group-phone')
         C.fill('.t-input', 'I bring food'); C.click('.t-form [aria-label=Send]'); B.goto(BASE + '/#/messages'); B.click('.conv:has-text("Lake trip")'); B.wait_for_selector('.bub-n:has-text("Keza")')
         A.click('.t-who'); A.click('.dlg .urow-main:has-text("jonas")'); A.click('text=Make moderator'); A.wait_for_selector('.dlg .chip:has-text("Moderator")'); A.click('summary'); A.select_option('.gi-s select >> nth=0', 'admins'); C.wait_for_selector('.t-blocked:has-text("Only admins")')
         A.click('text=Create invite link'); A.wait_for_selector('.brk'); shot(A, '08-group-info'); A.select_option('.gi-s select >> nth=0', 'all'); C.wait_for_selector('.t-input'); A.click('.dlg [aria-label=Close]')
@@ -67,7 +67,7 @@ with sync_playwright() as p:
         A.click('[aria-label="Chat options"]'); A.click('text=Wallpaper and colours'); A.click('[aria-label="Wallpaper 3"]'); A.click('[aria-label="Colour #7a4be0"]'); A.click('.dlg [aria-label=Close]'); A.wait_for_selector('.m-thread.w3'); shot(A, '11-look')
     step('theme follows the device without a reload, chat colours', s9)
     def s10():
-        A.goto(BASE + '/#/'); A.click('.side >> text=Create'); 
+        A.goto(BASE + '/#/'); A.click('.tbar [aria-label="Create"]'); 
         with A.expect_file_chooser() as f: A.click('.sheet-i:has-text("Post")'); A.click('text=Select from this device')
         f.value.set_files(['/tmp/f/v.mp4', '/tmp/f/p.jpg']); A.fill('#cp-cap', 'At the lake #kigali'); A.click('.cmp-form .btn.primary'); A.wait_for_selector('.post:has-text("At the lake")', timeout=20000); A.click('.vid-p'); time.sleep(.8); assert A.evaluate("document.querySelector('.post video').currentTime") > .2; shot(A, '12-feed')
         A.click('.side >> text=More'); A.click('text=Founder dashboard'); A.wait_for_selector('.stat-c'); shot(A, '13-founder'); A.goto(BASE + '/#/settings'); A.wait_for_selector('.settings'); A.click('text=Run the check'); A.wait_for_selector('.checks li >> nth=3', timeout=15000); A.locator('.checks').scroll_into_view_if_needed(); shot(A, '14-settings')

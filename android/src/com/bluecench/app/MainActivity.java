@@ -39,7 +39,7 @@ public class MainActivity extends Activity implements Sink {
   private WebView view(final boolean own) {
     final WebView v = new WebView(this); WebSettings s = v.getSettings(); v.setBackgroundColor(Color.rgb(4, 7, 13)); v.setLayoutParams(new FrameLayout.LayoutParams(-1, -1));
     s.setJavaScriptEnabled(true); s.setDomStorageEnabled(true); s.setMediaPlaybackRequiresUserGesture(false); s.setAllowFileAccess(false); s.setAllowContentAccess(false); s.setSupportZoom(false); s.setTextZoom(100); s.setGeolocationEnabled(true); s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-    s.setUserAgentString(s.getUserAgentString() + " BlueCenchApp/3.3"); CookieManager.getInstance().setAcceptCookie(true);
+    s.setUserAgentString(s.getUserAgentString() + " BlueCenchApp/4.0"); CookieManager.getInstance().setAcceptCookie(true);
     if (own) v.addJavascriptInterface(new Bridge(), "BCN"); // only the page inside the app gets this
     v.setWebViewClient(new WebViewClient() {
       @Override public WebResourceResponse shouldInterceptRequest(WebView x, WebResourceRequest r) {
@@ -131,6 +131,9 @@ public class MainActivity extends Activity implements Sink {
         if (m.equals("ask")) { final List<String> l = a.optString("what").equals("bluetooth") ? blue() : Build.VERSION.SDK_INT >= 33 ? Collections.singletonList("android.permission.POST_NOTIFICATIONS") : Collections.<String>emptyList(); final boolean b = a.optString("what").equals("bluetooth"); ui.post(new Runnable() { public void run() { need(l, new Runnable() { public void run() { final boolean ok = has(l); if (ok && b) work.execute(new Runnable() { public void run() { if (bt.start()) keep(true); } }); reply(id, true, String.valueOf(ok)); } }); } }); return WAIT; }
         if (m.equals("notify")) { tell(a.optString("title"), a.optString("text"), a.optBoolean("call")); return null; }
         if (m.equals("save")) { save(a.optString("name", "file"), a.optString("mime", "application/octet-stream"), Base64.decode(a.getString("data"), Base64.DEFAULT)); return null; }
+        if (m.equals("fopen")) return Json.str(fopen(a.optString("name", "file"), a.optString("mime")));
+        if (m.equals("fwrite")) { Part p = parts.get(a.getString("id")); if (p == null) throw new IOException("That file is closed."); try { p.out.write(Base64.decode(a.getString("data"), Base64.DEFAULT)); } catch (IOException e) { throw new IOException("There is not enough space on this device."); } return null; }
+        if (m.equals("fclose")) { Part p = parts.remove(a.getString("id")); if (p != null) p.end(a.optBoolean("ok")); return "\"Downloads\""; }
         if (m.equals("openServer")) { final Uri u = Uri.parse(a.getString("url")); if (!("http".equals(u.getScheme()) || "https".equals(u.getScheme())) || u.getHost() == null) throw new IOException("That address is not valid."); ui.post(new Runnable() { public void run() { openServer(u.getScheme() + "://" + u.getEncodedAuthority()); } }); return null; }
         throw new IOException("Unknown request.");
       } });
@@ -140,6 +143,15 @@ public class MainActivity extends Activity implements Sink {
   private void tell(String title, String text, boolean call) {
     if (front) return; Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, call ? "calls" : "messages") : new Notification.Builder(this).setDefaults(Notification.DEFAULT_ALL).setPriority(Notification.PRIORITY_HIGH);
     b.setSmallIcon(android.R.drawable.stat_notify_chat).setContentTitle(title).setContentText(text).setAutoCancel(true).setContentIntent(PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE)); ((NotificationManager) getSystemService(NOTIFICATION_SERVICE)).notify(note = note > 60 ? 10 : note + 1, b.build());
+  }
+  // Large files are written into Downloads while they arrive.
+  private final java.util.concurrent.ConcurrentHashMap<String, Part> parts = new java.util.concurrent.ConcurrentHashMap<String, Part>(); private int partNo = 0;
+  private final class Part { OutputStream out; Uri uri; File file; void end(boolean ok) throws IOException { out.close(); if (uri != null) { if (ok) { ContentValues v = new ContentValues(); v.put("is_pending", 0); getContentResolver().update(uri, v, null, null); } else getContentResolver().delete(uri, null, null); } else if (!ok) file.delete(); } }
+  private synchronized String fopen(String name, String mime) throws IOException {
+    name = name.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", "_"); Part p = new Part();
+    if (Build.VERSION.SDK_INT >= 29) { ContentValues v = new ContentValues(); v.put(MediaStore.MediaColumns.DISPLAY_NAME, name); if (mime.length() > 0) v.put(MediaStore.MediaColumns.MIME_TYPE, mime); v.put("is_pending", 1); p.uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v); if (p.uri == null) throw new IOException("There is no place to save this file."); p.out = new java.io.BufferedOutputStream(getContentResolver().openOutputStream(p.uri), 1 << 20); }
+    else { p.file = new File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), name); p.out = new java.io.BufferedOutputStream(new FileOutputStream(p.file), 1 << 20); }
+    String id = "f" + (++partNo); parts.put(id, p); return id;
   }
   private void save(String name, String mime, byte[] d) throws IOException {
     name = name.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", "_"); OutputStream o;

@@ -6,6 +6,8 @@ import { Quick, Start } from './dash.jsx';
 import { cx, Img, Avatar, StoryAvatar, Verified, Sentinel, Spinner, Empty, UserRow, FollowButton } from './common.jsx';
 import { MediaCarousel, PostActions, LikeLine, CommentForm, toggleLike } from './postparts.jsx';
 import { Rich } from '../lib/rich.jsx';
+import { SongChip } from './song.jsx';
+import { textStyle } from './storyart.jsx';
 import { timeAgo, fullDate, plural } from '../lib/format.js';
 
 export function StoriesTray() {
@@ -54,7 +56,7 @@ function Promo() {
   const A = useLoad(() => api.ad(), []), a = A.data, ref = useRef();
   useEffect(() => { if (!a) return; const io = new IntersectionObserver((es) => { if (es[0].isIntersecting) { io.disconnect(); api.adEvent({ id: a.ad, kind: 'view' }).catch(() => {}); } }, { threshold: 0.5 }); io.observe(ref.current); return () => io.disconnect(); }, [a && a.ad]);
   if (!a) return null;
-  return <article class="post promo" ref={ref}><header class="post-h"><a class="av-btn" href={'#/u/' + a.owner.username} aria-label={a.owner.name}><Avatar user={a.owner} size={38} /></a><div class="post-who"><a class="uname" href={'#/u/' + a.owner.username}>{a.owner.name}{a.owner.verified && <Verified />}</a><span class="loc">Promoted</span></div></header><a class="promo-b" href={'#/product/' + a.id} onClick={() => api.adEvent({ id: a.ad, kind: 'click' }).catch(() => {})}><Img id={a.media[0].poster || a.media[0].id} alt={a.title} /><span><b>{a.title}</b><small>{a.price || 'Ask for the price'}</small></span><em class="btn primary sm">See it</em></a></article>;
+  return <article class="post promo" ref={ref}><header class="post-h"><a class="av-btn" href={'#/u/' + a.owner.username} aria-label={a.owner.name}><Avatar user={a.owner} size={38} /></a><div class="post-who"><a class="uname" href={'#/u/' + a.owner.username}>{a.owner.name}{a.owner.verified && <Verified k={a.owner.verified} />}</a><span class="loc">Promoted</span></div></header><a class="promo-b" href={'#/product/' + a.id} onClick={() => api.adEvent({ id: a.ad, kind: 'click' }).catch(() => {})}><Img id={a.media[0].poster || a.media[0].id} alt={a.title} /><span><b>{a.title}</b><small>{a.price || 'Ask for the price'}</small></span><em class="btn primary sm">See it</em></a></article>;
 }
 
 export function PostCard({ post: p }) {
@@ -69,14 +71,15 @@ export function PostCard({ post: p }) {
       <header class="post-h">
         <StoryAvatar user={p.user} size={38} ring={ring} />
         <div class="post-who">
-          <a class="uname" href={'#/u/' + p.user.username}>{p.user.username}{p.user.verified && <Verified />}</a>
+          <a class="uname" href={'#/u/' + p.user.username}>{p.user.username}{p.user.verified && <Verified k={p.user.verified} />}</a>
           {p.location && <span class="loc">{p.location}</span>}
         </div>
         {p.audience === 'followers' && <span class="ago" title="Only followers can see this"><I n="users" s={15} /></span>}
         <time class="ago" title={fullDate(p.at)} dateTime={new Date(p.at).toISOString()}>{timeAgo(p.at)}</time>
         <button type="button" class="ibtn" onClick={() => open('postMenu', p)} aria-label="More options"><I n="more" /></button>
       </header>
-      {words ? <p class={cx('ptext', p.caption.length < 90 && 'big')} onDblClick={() => toggleLike(p, true)}><Rich text={p.caption} /></p> : <MediaCarousel post={p} onLike={() => toggleLike(p, true)} />}
+      {words ? <p class={cx('ptext', p.caption.length < 90 && 'big', p.style?.bg && 'card-t', p.style?.bg)} style={textStyle(p.style)} onDblClick={() => toggleLike(p, true)}><Rich text={p.caption} /></p> : <MediaCarousel post={p} onLike={() => toggleLike(p, true)} />}
+      {p.song && <SongChip s={p.song} id={p.id} />}
       <PostActions post={p} onComment={() => openIt(true)} />
       <div class="post-info">
         <LikeLine p={p} />

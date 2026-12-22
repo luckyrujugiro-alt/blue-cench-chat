@@ -1,10 +1,11 @@
 import { useState, useEffect, useRef } from 'preact/hooks';
 import { I } from '../lib/icons.jsx';
-import { app, bus, useBus, useInfinite, openers, toast, go } from '../state.js';
+import { app, bus, useBus, useInfinite, openers, openOverlay, toast, go } from '../state.js';
 import { api } from '../api.js';
 import { C, startCall, answer, decline, hangup, toggleMic, toggleCam, flipCam, setSink, setMin, joinExisting } from '../calls.js';
-import { cx, Avatar, Verified, PageHead, Sentinel, Empty } from './common.jsx';
-import { actionSheet } from './overlays.jsx';
+import { cx, Avatar, Verified, PageHead, Sentinel, Empty, copyText } from './common.jsx';
+import { num3 } from './auth.jsx';
+import { actionSheet, Dialog } from './overlays.jsx';
 import { timeAgo, clock, dayLabel } from '../lib/format.js';
 import { mmss } from './voice.jsx';
 
@@ -86,18 +87,18 @@ export function CallHost() {
     {C.ring && <Ringing c={C.ring} />}
   </>);
 }
-export function CallsPage() {
+export function CallRows({ small }) {
   const L = useInfinite((cur) => api.callHistory({ before: cur }), []);
   useBus('evt', (e) => e.t === 'call' && e.call.endedAt && L.refresh());
   let day = '';
   return (
-    <div class="calls"><PageHead title="Calls" />
+    <div class="calls">
       {L.items.map((c) => {
         const d = dayLabel(c.at), missed = !c.mine && !['joined', 'left'].includes(c.state) && !c.answeredAt, u = c.convKind === 'group' ? { name: c.title, username: c.title, avatar: c.photo } : c.user || { name: 'Deleted account', username: 'deleted' };
         const line = c.mine ? (c.answeredAt ? 'Outgoing, ' + mmss((c.endedAt - c.answeredAt) / 1000) : { declined: 'Declined', busy: 'Busy' }[c.status] || 'No answer') : missed ? (c.state === 'declined' ? 'You declined' : 'Missed') : c.answeredAt ? 'Incoming, ' + mmss((c.endedAt - c.answeredAt) / 1000) : 'You declined';
         return (<>{d !== day && <h2 class="sect">{(day = d)}</h2>}
           <div class="urow" key={c.id}>
-            <a class="urow-main" href={'#/messages/' + c.convId}><Avatar user={u} size={46} /><span class="urow-t"><b class="uname">{u.name}{u.verified && <Verified />}</b><span class={cx('muted', missed && c.state !== 'declined' && 'miss')}>{line}, {clock(c.at)}</span></span></a>
+            <a class="urow-main" href={'#/messages/' + c.convId}><Avatar user={u} size={small ? 44 : 50} /><span class="urow-t"><b class="uname">{u.name}{u.verified && <Verified k={u.verified} />}</b><span class={cx('muted', missed && c.state !== 'declined' && 'miss')}>{line}, {clock(c.at)}</span></span></a>
             <button type="button" class="ibtn" onClick={() => openers.callConv({ conv: { id: c.convId, kind: c.convKind, title: c.title, user: u }, kind: c.kind })} aria-label={'Call ' + u.name + ' again'}><I n={c.kind === 'video' ? 'video' : 'phone'} s={20} /></button>
           </div></>);
       })}
@@ -105,4 +106,19 @@ export function CallsPage() {
     </div>
   );
 }
+export function CallsPage() {
+  return <div class="calls-p"><PageHead title="Calls" right={<button type="button" class="btn ghost" onClick={() => openers.pickCall()}><I n="users" s={18} /> Call someone</button>} /><div class="calls-g"><DialPad /><section class="rcard"><header><h2>Recent</h2></header><CallRows /></section></div></div>;
+}
+// Type a Cench number to call or message anyone on this Blue Cench.
+export function DialPad({ done }) {
+  const [n, setN] = useState(''), [u, setU] = useState(null), [msg, setMsg] = useState(''), d = n.replace(/\D/g, '').slice(0, 9);
+  useEffect(() => { setU(null); setMsg(''); if (d.length !== 9) return; let on = true; api.dial({ num: d }).then((x) => on && setU(x), (e) => on && setMsg(e.message)); return () => { on = false; }; }, [d]);
+  const act = (f) => { done?.(); f(); }, self = u?.id === app.me.id;
+  return <section class="rcard dial"><p class="dial-me">Your number <b>{num3(app.me.num)}</b><button type="button" class="ibtn sm" aria-label="Copy your number" onClick={() => copyText(app.me.num, 'Number copied')}><I n="copy" s={16} /></button></p>
+    <input class="dial-n" inputMode="numeric" value={num3(d)} placeholder="000 000 000" aria-label="Cench number" onInput={(e) => setN(e.target.value)} />
+    <div class="dial-u" role="status">{u ? <><Avatar user={u} size={44} /><span class="urow-t"><b class="uname">{u.name}{u.verified && <Verified k={u.verified} />}</b><span class="muted">{self ? 'This is you' : '@' + u.username}</span></span></> : <span class="muted">{msg || (d.length ? 9 - d.length + (d.length === 8 ? ' digit left' : ' digits left') : 'Type a Cench number')}</span>}</div>
+    <div class="dial-k">{['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((k) => <button key={k} type="button" onClick={() => setN(d + k)}>{k}</button>)}<button type="button" disabled={!u || self} onClick={() => act(() => bus.emit('chat', openers.chatWith(u)))} aria-label="Message"><I n="chat" /></button><button type="button" onClick={() => setN(d + '0')}>0</button><button type="button" onClick={() => setN(d.slice(0, -1))} aria-label="Delete a digit"><I n="back" /></button></div>
+    <div class="dial-c"><button type="button" class="cb ok" disabled={!u || self} onClick={() => act(() => openers.callUser({ user: u, kind: 'audio' }))} aria-label="Voice call"><I n="phone" s={24} /></button><button type="button" class="cb vid" disabled={!u || self} onClick={() => act(() => openers.callUser({ user: u, kind: 'video' }))} aria-label="Video call"><I n="video" s={24} /></button></div></section>;
+}
+openers.dialPad = () => openOverlay(({ close }) => <Dialog title="Cench number" close={close}><DialPad done={close} /></Dialog>, { label: 'Cench number' });
 export { timeAgo, bus };

@@ -23,21 +23,22 @@ export function Img({ id, alt = '', class: cls, onLoad, ...rest }) {
   return <img class={cls} src={src} alt={alt} loading="lazy" decoding="async" draggable={false} onLoad={onLoad} {...rest} />;
 }
 
-export function Verified() {
+export function Verified({ k }) { // blue, or gold for the owner and business accounts the owner chose
   return (
-    <svg class="vbadge" viewBox="0 0 24 24" role="img" aria-label="Verified">
+    <svg class={cx('vbadge', k === 'gold' && 'gold')} viewBox="0 0 24 24" role="img" aria-label={k === 'gold' ? 'Official account' : 'Verified'}>
       <path d="M12 1.8l2.6 1.9 3.2-.1 1 3.1 2.6 1.9-1 3.1 1 3.1-2.6 1.9-1 3.1-3.2-.1L12 22.2l-2.6-1.9-3.2.1-1-3.1-2.6-1.9 1-3.1-1-3.1 2.6-1.9 1-3.1 3.2.1z" fill="currentColor" />
       <path d="M8.2 12.3l2.5 2.5 5-5.2" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
     </svg>
   );
 }
-
-// The Blue Cench mark: a neon chat bubble with the Bluetooth rune and signal dots.
-export function Mark({ size = 28, glow }) {
+// The Cench mark: a C that wears a crown.
+export const CROWN = 'M27 37 19.500 17.500 35 27.500 50 10 65 27.500 80.500 17.500 73 37Q50 30 27 37Z';
+export function Mark({ size = 28, glow, flat }) {
+  const f = flat ? 'currentColor' : 'url(#cg)';
   return (
-    <svg class={cx('mark', glow && 'glow')} width={size} height={size} viewBox="14 14 72 72" aria-hidden="true">
-      <g fill="none" stroke="url(#cg)" stroke-linecap="round" stroke-linejoin="round"><path stroke-width="5.500" d="M33 20h34a13 13 0 0 1 13 13v24a13 13 0 0 1-13 13H42L28 81V69.500A13 13 0 0 1 20 57V33a13 13 0 0 1 13-13z" /><path stroke-width="4.600" d="M39.500 35.500l20 18.500-10 9V27l10 9-20 18.500" /></g>
-      <g fill="#2cc4ff"><circle cx="34" cy="45" r="2.200" /><circle cx="66" cy="45" r="2.700" /><circle cx="66.500" cy="34.500" r="2" /><circle cx="66.500" cy="55.500" r="2" /></g>
+    <svg class={cx('mark', glow && 'glow')} width={size} height={size} viewBox="8 2 84 96" aria-hidden="true">
+      <path d={CROWN} fill={f} /><g fill={f}><circle cx="19" cy="15" r="4.200" /><circle cx="50" cy="8" r="4.800" /><circle cx="81" cy="15" r="4.200" /></g>
+      <path d="M76 52C68 43 56 41 45 44 30 48 21 60 24 73 27 88 44 97 60 93 70 90.500 77 84 80 76 72 82 62 83 54 79 45 75 42 66 47 59 52 52 64 50 76 52Z" fill={f} />
     </svg>
   );
 }
@@ -45,7 +46,7 @@ export const Word = () => <span class="word">Blue <b>Cench</b></span>;
 export function GradientDefs() {
   return (
     <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><defs>
-      <linearGradient id="cg" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#0a6cff" /><stop offset="1" stop-color="#2cc4ff" /></linearGradient>
+      <linearGradient id="cg" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#5b2bff" /><stop offset=".45" stop-color="#1f6dff" /><stop offset="1" stop-color="#9fdcff" /></linearGradient>
     </defs></svg>
   );
 }
@@ -55,6 +56,7 @@ export const Skeleton = ({ n = 3, kind = 'row' }) => <div class={'sk sk-' + kind
 export function Avatar({ user, size = 40, ring = 0, n = 1 }) {
   const u = user || {};
   const fb = (u.name || u.username || '?').trim().charAt(0).toUpperCase();
+  const em = u.avatar?.startsWith?.('e:') && u.avatar.split(':');
   const seg = n > 1 ? (100 / n - 3).toFixed(2) + ' 3' : undefined;
   return (
     <span class={cx('av', ring > 0 && 'has-ring')} style={{ width: size + 'px', height: size + 'px', fontSize: Math.round(size * 0.42) + 'px' }}>
@@ -64,7 +66,7 @@ export function Avatar({ user, size = 40, ring = 0, n = 1 }) {
         </svg>
       )}
       <span class="av-in">
-        {u.avatar ? <Img id={u.avatar} alt="" class="av-img" /> : <span class="av-fb" style={{ background: 'hsl(' + hue(u.username || 'x') + ' 48% 38%)' }}>{fb}</span>}
+        {em ? <span class={cx('av-em', em[1])}><i>{em.slice(2).join(':')}</i></span> : u.avatar?.startsWith?.('data:image/') ? <img src={u.avatar} alt="" class="av-img" /> : u.avatar ? <Img id={u.avatar} alt="" class="av-img" /> : <span class="av-fb" style={{ background: 'hsl(' + hue(u.username || 'x') + ' 48% 38%)' }}>{fb}</span>}
       </span>
     </span>
   );
@@ -155,7 +157,7 @@ export function UserRow({ user, sub, right, size = 44 }) {
       <a class="urow-main" href={'#/u/' + user.username}>
         <Avatar user={user} size={size} ring={user.ring || 0} />
         <span class="urow-t">
-          <b class="uname">{user.username}{user.verified && <Verified />}</b>
+          <b class="uname">{user.username}{user.verified && <Verified k={user.verified} />}</b>
           <span class="muted">{sub != null ? sub : user.name}</span>
         </span>
       </a>

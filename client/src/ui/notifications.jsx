@@ -20,7 +20,8 @@ const TEXT = {
   ad: 'checked your promotion:',
 };
 
-function Row({ n }) { return n.user ? <UserNote n={n} /> : <a class={cx('nrow', !n.read && 'new')} href={n.link || '#/rewards'}><span class="tag-ic"><I n="award" s={22} /></span><p class="nrow-t"><b>You unlocked an achievement:</b> {n.text} <time class="muted">{timeAgo(n.at)}</time></p></a>; }
+const OWN = { tick: (n) => [n.text === 'gold' ? 'You have the golden tick.' : 'You have the blue tick.', 'Your account is also suggested to more people for 7 days.'], pro: (n) => ['Cench Pro is on.', n.text] };
+function Row({ n }) { const o = OWN[n.type]?.(n); return o ? <a class={cx('nrow', !n.read && 'new')} href={n.link}><span class="tag-ic">{n.type === 'tick' ? <Verified k={n.text === 'gold' ? 'gold' : true} /> : <I n="crown" s={22} />}</span><p class="nrow-t"><b>{o[0]}</b> {o[1]} <time class="muted">{timeAgo(n.at)}</time></p></a> : n.user ? <UserNote n={n} /> : <a class={cx('nrow', !n.read && 'new')} href={n.link || '#/rewards'}><span class="tag-ic"><I n="award" s={22} /></span><p class="nrow-t"><b>You unlocked an achievement:</b> {n.text} <time class="muted">{timeAgo(n.at)}</time></p></a>; }
 function UserNote({ n }) {
   const [state, setState] = useState(n.pending ? 'pending' : 'done');
   async function answer(accept) {
@@ -35,7 +36,7 @@ function UserNote({ n }) {
     <div class={cx('nrow', !n.read && 'new')}>
       <a class="nrow-av" href={'#/u/' + n.user.username} aria-label={n.user.username}><Avatar user={n.user} size={46} /></a>
       <p class="nrow-t">
-        <a class="uname" href={'#/u/' + n.user.username}>{n.user.username}{n.user.verified && <Verified />}</a> {TEXT[n.type] || ''}{' '}
+        <a class="uname" href={'#/u/' + n.user.username}>{n.user.username}{n.user.verified && <Verified k={n.user.verified} />}</a> {TEXT[n.type] || ''}{' '}
         {n.text && <span class="muted">{n.text}</span>} <time class="muted">{timeAgo(n.at)}</time>
       </p>
       <div class="nrow-r">

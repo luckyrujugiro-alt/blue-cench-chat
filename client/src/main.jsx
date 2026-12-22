@@ -1,7 +1,7 @@
 import { render } from 'preact';
 import { useState } from 'preact/hooks';
 import { initApi, restoreSession, forget } from './api.js';
-import { app, bus, useBus, applyTheme, startRouter, closeAllOverlays, toast } from './state.js';
+import { app, bus, useBus, applyTheme, applyLook, pref, startRouter, closeAllOverlays, toast } from './state.js';
 import { Mark, GradientDefs } from './ui/common.jsx';
 import { OverlayHost } from './ui/overlays.jsx';
 import { AuthPage } from './ui/auth.jsx';
@@ -50,7 +50,7 @@ function Root() {
 
 const root = document.getElementById('app');
 async function boot() {
-  applyTheme();
+  applyTheme(); applyLook();
   render(<Splash />, root);
   try {
     const p = initApi();
@@ -61,6 +61,8 @@ async function boot() {
     render(<Offline retry={boot} />, root);
     return;
   }
+  // Large screens open on the chat dashboard. Settings has a choice for this.
+  if (location.hash.length < 3 && pref('start', matchMedia('(min-width:1100px)').matches ? 'chats' : 'home') === 'chats') history.replaceState(null, '', '#/messages');
   startRouter();
   render(<Root />, root);
   if (hasNative() && app.me) nearby().catch(() => {});

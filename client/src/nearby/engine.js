@@ -36,6 +36,8 @@ export class Nearby {
     this.off = this.native.on((e) => this.native_(e));
     return this;
   }
+  setFace(u, p) { this.me.user = str(u, 30); this.me.face = str(p, 9000); for (const l of this.links.values()) if (l.peer) this.put(l, this.card()); return this.store.set('me', this.me); }
+  card() { return { t: 'who', u: this.me.user || '', p: this.me.face || '' }; }
   setName(n) { this.me.name = str(n, 40).trim(); return this.store.set('me', this.me); }
   async start() { this.on = true; this.state = { ...this.state, ...(await this.native.call('start', { name: this.me.name, id: this.me.id })) }; this.onChange(); clearInterval(this.timer); this.timer = setInterval(() => this.again(), 25000); this.again(); }
   async stop() { this.on = false; clearInterval(this.timer); await this.native.call('stop').catch(() => {}); for (const l of [...this.links.values()]) this.drop(l); this.found.clear(); this.onChange(); }
@@ -89,7 +91,7 @@ export class Nearby {
     this.peers[id] = { state: 'new', unread: 0, at: 0, last: '', ...old, id, name, key, sign, seen: Date.now(), ...(l.via === 'bt' && l.out ? { bt: l.addr } : {}) }; this.save('peers');
     if (this.peers[id].state === 'asked') this.put(l, { t: 'req' });
     if (this.peers[id].state === 'friend') { this.put(l, { t: 'req' }); this.flush(id); }
-    this.put(l, { t: 'have', ids: this.relay.slice(-200).map((e) => e.id) }); this.onChange();
+    this.put(l, this.card()); this.put(l, { t: 'have', ids: this.relay.slice(-200).map((e) => e.id) }); this.onChange();
   }
   drop(l, gone) { if (l.dead) return; l.dead = true; clearTimeout(l.timer); this.links.delete(l.conn); if (!gone) this.native.call('close', { conn: l.conn }).catch(() => {}); if (l.peer && this.peers[l.peer]) { this.peers[l.peer].seen = Date.now(); this.save('peers'); if (!this.live(l.peer)) this.onEvent({ t: 'gone', peer: l.peer }); } this.onChange(); }
   // Everything after the hello goes through here, one after the other, so the counters match on both sides.
@@ -109,6 +111,7 @@ export class Nearby {
     if (o.t === 'no') { if (p.state === 'asked') { p.state = 'new'; this.save('peers'); this.onEvent({ t: 'declined', peer: p.id }); this.onChange(); } return; }
     if (o.t === 'have') { const has = new Set(Array.isArray(o.ids) ? o.ids : []); for (const e of this.relay.filter((e) => !has.has(e.id) && e.at > Date.now() - DAY).slice(-100)) this.put(l, { t: 'r', ...e }); return; }
     if (o.t === 'r') return this.relayed(o, l);
+    if (o.t === 'who') { p.user = /^[a-z0-9._]{3,30}$/.test(o.u) ? o.u : ''; p.face = /^(e:g\d{1,2}:.{1,16}|data:image\/jpeg;base64,[\w+/=]+)$/u.test(o.p) && o.p.length <= 9000 ? o.p : ''; this.save('peers'); return this.onChange(); }
     if (p.state !== 'friend') return;
     if (o.t === 'typ') { this.typing[p.id] = Date.now(); this.onChange(); setTimeout(() => this.onChange(), 4100); }
     else if (o.t === 'ack' || o.t === 'read') { const ms = await this.msgs(p.id); let ch; for (const m of ms) if (m.mine && (o.t === 'ack' ? m.id === o.id : m.st !== 'wait' && m.st !== 'read' && m.at <= num(o.at))) { const st = o.t === 'ack' ? (m.st === 'read' ? 'read' : 'got') : 'read'; if (m.st !== st) { m.st = st; ch = 1; } } if (ch) this.keep(p.id); }
@@ -116,13 +119,15 @@ export class Nearby {
     else if (o.t === 'rx') { const m = (await this.msgs(p.id)).find((x) => x.id === o.id); if (m) { m.rx = { ...m.rx, them: str(o.e, 12) }; this.keep(p.id); } }
     else if (o.t === 'm') {
       const ms = await this.msgs(p.id), id = str(o.id, 24); if (!id) return;
-      const m = { id, k: ['text', 'image', 'voice', 'video', 'file'].includes(o.k) ? o.k : 'text', x: str(o.x, 4000), at: Math.min(num(o.at), Date.now()) || Date.now(), re: o.re ? { x: str(o.re.x, 120), mine: !o.re.mine } : undefined };
+      const m = { id, k: ['text', 'image', 'voice', 'video', 'file', 'drop'].includes(o.k) ? o.k : 'text', x: str(o.x, 4000), at: Math.min(num(o.at), Date.now()) || Date.now(), re: o.re ? { x: str(o.re.x, 120), mine: !o.re.mine } : undefined };
       const have = ms.find((x) => x.id === id); if (have) return this.put(l, { t: 'ack', id });
-      if (o.f) { const size = num(o.f.size); if (!size || size > MAXFILE) return; m.f = { name: str(o.f.name, 120) || 'file', mime: str(o.f.mime, 80), size, dur: num(o.f.dur, 36000), w: num(o.f.w, 20000), h: num(o.f.h, 20000), peaks: Array.isArray(o.f.peaks) ? o.f.peaks.slice(0, 64).map((x) => num(x, 100)) : undefined }; this.files.set(p.id + id, { m, parts: [], got: 0, l }); return this.onChange(); }
+      if (o.k === 'drop') m.f = { name: str(o.f?.name, 160).replace(/[\\/:*?"<>|]/g, '_') || 'file', mime: str(o.f?.mime, 80), size: num(o.f?.size, 2 ** 40) };
+      else if (o.f) { const size = num(o.f.size); if (!size || size > MAXFILE) return; m.f = { name: str(o.f.name, 120) || 'file', mime: str(o.f.mime, 80), size, dur: num(o.f.dur, 36000), w: num(o.f.w, 20000), h: num(o.f.h, 20000), peaks: Array.isArray(o.f.peaks) ? o.f.peaks.slice(0, 64).map((x) => num(x, 100)) : undefined }; this.files.set(p.id + id, { m, parts: [], got: 0, l }); return this.onChange(); }
       this.typing[p.id] = 0; this.put(l, { t: 'ack', id }); await this.add(p.id, m);
     }
     else if (o.t === 'gi' && o.g) { const g = { id: str(o.g.id, 24), name: str(o.g.name, 60) || 'Group', key: str(o.g.key, 64) }; if (!g.id || g.id === 'all' || unb64(g.key).length !== 32) return; if (!this.groups[g.id]) { this.groups[g.id] = { ...g, by: p.name, unread: 0, at: Date.now(), last: p.name + ' added you' }; this.save('groups'); this.onEvent({ t: 'group', group: g.id }); for (const e of this.relay.filter((e) => e.g === g.id)) await this.open_(e); this.onChange(); } }
     else if (o.t === 'c') this.onEvent({ t: 'call', peer: p.id, m: o.m });
+    else if (o.t === 'd') this.onEvent({ t: 'drop', peer: p.id, id: str(o.id, 24), m: o.m });
   }
   async chunk(l, u) {
     const id = dec.decode(u.subarray(1, 13)), k = l.peer + id, f = this.files.get(k); if (!f || f.l !== l) return;
@@ -136,7 +141,7 @@ export class Nearby {
   keep(id) { clearTimeout((this.kt ||= {})[id]); this.kt[id] = setTimeout(() => this.store.set('m:' + id, this.box[id].slice(-1500)), 200); this.onChange(); }
   async add(id, m) {
     const ms = await this.msgs(id), t = this.peers[id] || this.groups[id]; if (!t || ms.some((x) => x.id === m.id)) return;
-    ms.push(m); t.at = Date.now(); t.last = m.x || { image: 'Photo', voice: 'Voice note', video: 'Video', file: 'File' }[m.k] || ''; if (!m.mine) t.unread = (t.unread || 0) + 1;
+    ms.push(m); t.at = Date.now(); t.last = m.x || { image: 'Photo', voice: 'Voice note', video: 'Video', file: 'File', drop: 'Large file' }[m.k] || ''; if (!m.mine) t.unread = (t.unread || 0) + 1;
     this.save(this.peers[id] ? 'peers' : 'groups'); this.keep(id); if (!m.mine) this.onEvent({ t: 'msg', chat: id, m, name: t.name });
   }
   read(id) { const t = this.peers[id] || this.groups[id]; if (!t?.unread) return; t.unread = 0; this.save(this.peers[id] ? 'peers' : 'groups'); if (this.peers[id]) this.msgs(id).then((ms) => this.tell(id, { t: 'read', at: Math.max(0, ...ms.filter((m) => !m.mine).map((m) => m.at)) || Date.now() })); this.onChange(); }
@@ -151,7 +156,7 @@ export class Nearby {
   async send(id, { k = 'text', x = '', blob, f, re }) {
     if (this.groups[id]) return this.shout(id, { k, x, blob, f });
     if (blob && blob.size > MAXFILE) throw new Error('Files up to 60 MB can be sent nearby.');
-    const m = { id: newId(), k, x: str(x, 4000), at: Date.now(), mine: true, st: 'wait', re, ...(blob ? { blob, f: { ...f, size: blob.size, mime: blob.type || 'application/octet-stream' } } : {}) };
+    const m = { id: newId(), k, x: str(x, 4000), at: Date.now(), mine: true, st: 'wait', re, ...(blob ? { blob, f: { ...f, size: blob.size, mime: blob.type || 'application/octet-stream' } } : k === 'drop' ? { f } : {}) };
     await this.add(id, m); this.flush(id); return m;
   }
   // Sends what is waiting, oldest first. If the link breaks, the rest goes out the next time both are near.

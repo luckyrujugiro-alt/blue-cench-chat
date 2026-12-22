@@ -1,8 +1,8 @@
 // Business pages, promotions, statistics, achievements and announcements.
-import { q, one } from '../db.js';
+import { q, one, setting, setSetting } from '../db.js';
 import { emit } from '../hub.js';
 import { bad, notFound, forbidden, rid, clean, likeEsc, limit, DAY } from '../util.js';
-import { CARD, VIS, NOBLOCK, audit, notify } from './shared.js';
+import { CARD, VIS, NOBLOCK, audit, notify, isPro, MUSIC } from './shared.js';
 import { picture } from './posts.js';
 
 const today = () => Math.floor(Date.now() / DAY);
@@ -14,19 +14,39 @@ const biz = (ctx) => { if (ctx.user.kind !== 'business') throw forbidden('Turn o
 // ---------- achievements: always worked out from the database, never sent by the app ----------
 export const BADGES = [
   { key: 'f10', title: 'First circle', text: 'Reach 10 followers', goal: 10, of: 'followers' }, { key: 'f50', title: 'Growing voice', text: 'Reach 50 followers', goal: 50, of: 'followers' },
-  { key: 'f100', title: 'Community 100', text: 'Reach 100 genuine followers. Unlocks the special reward', goal: 100, of: 'genuine' },
+  { key: 'f100', title: 'Community 100', text: 'Reach 100 genuine followers and get the blue tick, free', goal: 100, of: 'genuine' },
   { key: 'chat', title: 'Active member', text: 'Send messages on 7 different days', goal: 7, of: 'days' }, { key: 'creator', title: 'Content creator', text: 'Share 10 posts', goal: 10, of: 'posts' },
   { key: 'biz', title: 'Verified business', text: 'Run a business page with a verified badge', goal: 1, of: 'biz' },
 ];
 // A genuine follower is an active account, at least 3 days old, that has done something itself.
-async function progress(uid) {
-  const r = await one(`select u.followers, (select count(*)::int from posts where user_id = u.id) posts, (u.kind = 'business' and u.verified)::int biz,
+export async function progress(uid) {
+  const r = await one(`select u.followers, (select count(*)::int from posts where user_id = u.id) posts, (u.kind = 'business' and (u.verified or u.gold))::int biz,
     (select count(distinct at / 86400000)::int from messages where from_id = u.id and kind not in ('system','call')) "days",
     (select count(*)::int from follows f join users a on a.id = f.a where f.b = u.id and f.status = 'ok' and not a.banned and a.created_at < $2 and (exists (select 1 from messages where from_id = a.id) or exists (select 1 from posts where user_id = a.id) or exists (select 1 from post_likes where user_id = a.id))) genuine
     from users u where id = $1`, [uid, Date.now() - Number(process.env.GENUINE_AGE_MS ?? 3 * DAY)]);
-  for (const b of BADGES) if (r[b.of] >= b.goal && (await one('insert into awards (user_id, key, at) values ($1,$2,$3) on conflict do nothing returning key', [uid, b.key, Date.now()]))) await notify(uid, null, 'award', { text: b.title, link: '#/rewards', key: 'aw:' + uid + ':' + b.key });
+  for (const b of BADGES) if (r[b.of] >= b.goal && (await one('insert into awards (user_id, key, at) values ($1,$2,$3) on conflict do nothing returning key', [uid, b.key, Date.now()]))) { if (b.key === 'f100') await giveTick(null, uid, true, false); await notify(uid, null, 'award', { text: b.title, link: '#/rewards', key: 'aw:' + uid + ':' + b.key }); }
   const have = new Map((await q('select key, at, claim from awards where user_id = $1', [uid])).map((a) => [a.key, a]));
   return BADGES.map((b) => ({ ...b, now: Math.min(b.goal, r[b.of]), done: have.has(b.key), at: have.get(b.key)?.at || 0, claim: have.get(b.key)?.claim || null }));
+}
+// Ticks. Nobody can buy one. The account is also suggested to more people for 7 days, so the followers it gains are real.
+export async function giveTick(ctx, uid, on, gold) {
+  const old = await one('select * from users where id = $1', [uid]); if (!old) throw notFound('This account does not exist.');
+  if (gold && !on && old.role === 'founder') throw forbidden('The founder keeps the golden tick.');
+  if (!gold && !on && old.gold) throw bad('Take away the golden tick first.');
+  if (gold) await q('update users set gold = $2 where id = $1', [uid, on]); else await q('update users set verified = $2 where id = $1', [uid, on]);
+  if (on && !(gold ? old.gold : old.verified)) { await q('update users set boost_until = $2 where id = $1', [uid, Date.now() + 7 * DAY]); await notify(uid, null, 'tick', { text: gold ? 'gold' : 'blue', link: '#/u/' + old.username, key: 'tick:' + uid + (gold ? 'g' : 'b') }); }
+  if (ctx) await audit(ctx, (on ? 'Gave' : 'Removed') + (gold ? ' the golden tick' : ' the blue tick'), '@' + old.username);
+  emit(uid, { t: 'me' });
+}
+const PRO = () => setting('pro', () => ({ on: false, price: 0, currency: 'RWF', how: '' }));
+const addPro = async (uid, months) => { const t = Date.now(); await q('update users set pro_until = greatest(pro_until, $2) + $3 where id = $1', [uid, t, months * 30 * DAY]); await notify(uid, null, 'pro', { text: months === 1 ? '1 month' : months + ' months', link: '#/pro', key: 'pro:' + uid + ':' + t }); emit(uid, { t: 'me' }); };
+export const GIFTS = ['rose', 'heart', 'cake', 'drum', 'coffee', 'star', 'rocket', 'diamond', 'crown', 'present', 'tree', 'lion'];
+export async function giftFor(ctx, to, key) { // gifts are free animations; the owner can also gift the tick and Pro
+  if (GIFTS.includes(key)) return key;
+  if (!['tick', 'pro'].includes(key) || ctx.user.role !== 'founder') throw bad('Choose a gift.');
+  if (!to) throw bad('Send this gift in a chat with one person.');
+  if (key === 'tick') await giveTick(ctx, to, true, false); else { await addPro(to, 1); await audit(ctx, 'Gifted 1 month of Pro', to); }
+  return key;
 }
 export const badgesOf = async (uid) => (await q('select key from awards where user_id = $1 order by at', [uid])).map((x) => x.key);
 
@@ -45,6 +65,30 @@ export const methods = {
     if (!r) throw notFound();
     await notify(r.user_id, ctx.uid, 'claim', { text: a.ok ? 'approved' : 'declined', link: '#/rewards' }); await audit(ctx, 'Reward ' + claim, String(a.userId));
     return { ok: true };
+  },
+  // ---------- Cench Pro. Payments happen between the person and the owner; the app only records what the owner confirms ----------
+  async pro(ctx) { const p = await PRO(), w = await one(`select months, amount::float amount, currency, at from pro_requests where user_id = $1 and status = 'waiting'`, [ctx.uid]); return { ...p, how: p.on ? p.how : '', active: isPro(ctx.user), until: Number(ctx.user.pro_until), waiting: w }; },
+  async setPro(ctx, a) {
+    boss(ctx); const p = { on: !!a.on, price: Math.min(1e8, Math.max(0, Math.round((Number(a.price) || 0) * 100) / 100)), currency: clean(a.currency, 8, true).toUpperCase().replace(/[^A-Z]/g, '') || 'RWF', how: clean(a.how, 400) };
+    if (p.on && (!p.price || !p.how)) throw bad('Enter a price and how people pay you.');
+    await PRO(); await setSetting('pro', p); await audit(ctx, p.on ? 'Pro is open' : 'Pro is closed', p.price + ' ' + p.currency); return p;
+  },
+  async askPro(ctx, a) {
+    const p = await PRO(), months = [1, 3, 12].includes(a.months) ? a.months : 1; if (!p.on) throw bad('Pro is not open yet.');
+    await limit('pro:' + ctx.uid, 6, 3600000); await q(`delete from pro_requests where user_id = $1 and status = 'waiting'`, [ctx.uid]);
+    await q('insert into pro_requests (id, user_id, months, amount, currency, note, at) values ($1,$2,$3,$4,$5,$6,$7)', [rid(), ctx.uid, months, p.price * months, p.currency, clean(a.note, 120, true), Date.now()]);
+    emit((await q(`select id from users where role = 'founder'`)).map((u) => u.id), { t: 'newuser' }); return { ok: true };
+  },
+  async proQueue(ctx) { boss(ctx); return { items: await q(`select r.id, r.months, r.amount::float amount, r.currency, r.note, r.status, r.at, ${CARD('u')} "user" from pro_requests r join users u on u.id = r.user_id order by (r.status = 'waiting') desc, r.at desc limit 100`) }; },
+  async settlePro(ctx, a) {
+    boss(ctx); const r = await one(`update pro_requests set status = $2, done_at = $3 where id = $1 and status = 'waiting' returning *`, [String(a.id), a.ok ? 'paid' : 'declined', Date.now()]); if (!r) throw notFound();
+    if (a.ok) await addPro(r.user_id, r.months); await audit(ctx, a.ok ? 'Confirmed a Pro payment' : 'Declined a Pro request', r.amount + ' ' + r.currency); return { ok: true };
+  },
+  // ---------- songs from the internet: the free 30 second previews of the iTunes catalogue ----------
+  async songs(ctx, a) {
+    await limit('songs:' + ctx.uid, 60, 60000); const term = clean(a.q, 80, true); if (!term) return { items: [] };
+    let j; try { const r = await fetch(MUSIC + '/search?media=music&entity=song&limit=25&term=' + encodeURIComponent(term), { signal: AbortSignal.timeout(9000) }); if (!r.ok) throw new Error(r.status); j = await r.json(); } catch { throw bad('Songs cannot be loaded now. Check the internet connection of the server, or use a song from your device.'); }
+    return { items: (j.results || []).filter((x) => x.previewUrl).map((x) => ({ title: x.trackName, artist: x.artistName, art: x.artworkUrl100, url: x.previewUrl, link: x.trackViewUrl })) };
   },
   // ---------- statistics of your own account ----------
   async viewed(ctx, { ids }) {

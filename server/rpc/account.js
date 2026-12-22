@@ -1,8 +1,9 @@
+import crypto from 'node:crypto';
 import { q, one, tx } from '../db.js';
 import { emit } from '../hub.js';
 import { mailOn, sendMail } from '../mail.js';
 import { AppError, bad, forbidden, notFound, rid, sha, secret, hashPassword, checkPassword, clean, limit, DAY } from '../util.js';
-import { claimMedia, pushKey, PUSH_HOSTS, notify, unnotify } from './shared.js';
+import { claimMedia, pushKey, PUSH_HOSTS, notify, unnotify, tick, isPro, CARD } from './shared.js';
 import { leaveAllGroups } from './chat.js';
 
 export const SESSION_TTL = 60 * DAY;
@@ -12,12 +13,22 @@ const uname = (s) => String(s || '').trim().toLowerCase().replace(/^@/, '');
 const email = (s) => { s = String(s || '').trim().toLowerCase(); if (s && (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(s) || s.length > 200)) throw bad('That email address does not look right.'); return s || null; };
 const pwOk = (p) => { if (typeof p !== 'string' || p.length < 8 || p.length > 200) throw bad('Your password needs at least 8 characters.'); return p; };
 const taken = (e) => { if (/users_username_key/.test(e.message)) return new AppError('conflict', 'That username is not available.'); if (/users_email_key/.test(e.message)) return new AppError('conflict', 'That email address is already used by another account.'); return e; };
+export const SOURCES = ['lucky', 'friend', 'whatsapp', 'instagram', 'tiktok', 'youtube', 'school', 'search', 'other'];
+const newNum = () => String(200000000 + crypto.randomInt(800000000));
+// A birthday stays private. It is only used to check the age.
+export function birthday(s) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s || '')), d = m && new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+  if (!m || d.getUTCDate() !== +m[3] || d.getUTCMonth() !== +m[2] - 1 || +m[1] < 1900 || d > new Date()) throw bad('Enter your real birthday.');
+  const n = new Date(), age = n.getUTCFullYear() - +m[1] - (n.getUTCMonth() < d.getUTCMonth() || (n.getUTCMonth() === d.getUTCMonth() && n.getUTCDate() < d.getUTCDate()) ? 1 : 0);
+  if (age < 13) throw forbidden('You must be at least 13 years old to use Blue Cench.');
+  return s;
+}
 export const PREFS = { lastSeen: 'all', receipts: true, whoMessage: 'all', whoCall: 'all', whoGroup: 'all', discoverable: true, sound: 'chime', alerts: { likes: true, comments: true, follows: true, stories: true, groups: true } };
 
 export async function meView(uid) {
   const u = await one(`select u.*, (select count(*)::int from posts where user_id = u.id) posts from users u where id = $1`, [uid]);
   return {
-    id: u.id, username: u.username, name: u.name, avatar: u.avatar, verified: u.verified, private: u.private, bio: u.bio, website: u.website, cover: u.cover, kind: u.kind, biz: u.biz,
+    id: u.id, username: u.username, name: u.name, avatar: u.avatar, verified: tick(u), pro: isPro(u), proUntil: Number(u.pro_until), num: u.num, born: u.born && new Date(u.born).toISOString().slice(0, 10), private: u.private, bio: u.bio, website: u.website, cover: u.cover, kind: u.kind, biz: u.biz,
     email: u.email, emailOk: u.email_ok, role: u.role, admin: u.role !== 'user', prefs: { ...PREFS, ...u.prefs }, codesLeft: u.recovery.length,
     posts: u.posts, followers: u.followers, following: u.following, joined: u.created_at,
   };
@@ -50,6 +61,17 @@ export const open = {
   async ping() {
     return { app: 'blue-cench', version: 2, firstRun: !(await one('select 1 from users limit 1')), mail: mailOn(), push: pushKey() };
   },
+  // The sign-up steps ask this while the person types.
+  async checkName(ctx, a) {
+    await limit('name:' + ctx.ip, 200, 600000);
+    const u = uname(a.username);
+    if (!USERNAME.test(u)) return { ok: false, why: 'Use 3 to 30 letters, numbers, dots or underscores.' };
+    const free = async (x) => USERNAME.test(x) && !RESERVED.has(x) && !(await one('select 1 from users where username = $1', [x]));
+    if (await free(u)) return { ok: true };
+    const ideas = []; for (const x of [u + '_', u + crypto.randomInt(10, 99), u + '.' + crypto.randomInt(100, 999), 'its.' + u, u + 'rw']) if (ideas.length < 3 && (await free(x))) ideas.push(x);
+    return { ok: false, why: 'That username is taken.', ideas };
+  },
+  async checkBirthday(_ctx, a) { birthday(a.born); return { ok: true }; },
   async signup(ctx, a) {
     await limit('signup:' + ctx.ip, 20, 3600000);
     const first = !(await one('select 1 from users limit 1'));
@@ -58,20 +80,25 @@ export const open = {
     const username = uname(a.username), name = clean(a.name, 50, true) || username;
     if (!USERNAME.test(username)) throw bad('Usernames have 3 to 30 characters: letters, numbers, dots and underscores.');
     if (RESERVED.has(username) && !first) throw new AppError('conflict', 'That username is not available.');
+    const born = a.born ? birthday(a.born) : null, source = SOURCES.includes(a.source) ? a.source : '';
     const pass = await hashPassword(pwOk(a.password)), id = rid();
-    try {
-      await q('insert into users (id, username, name, email, pass, role, verified, created_at, last_seen) values ($1,$2,$3,$4,$5,$6,$7,$8,$8)', [id, username, name, email(a.email), pass, first ? 'founder' : 'user', first, Date.now()]);
-    } catch (e) { throw taken(e); }
+    for (let i = 0; ; i++) try {
+      await q('insert into users (id, username, name, email, pass, role, verified, gold, created_at, last_seen, num, born, source) values ($1,$2,$3,$4,$5,$6,$7,$7,$8,$8,$9,$10,$11)', [id, username, name, email(a.email), pass, first ? 'founder' : 'user', first, Date.now(), newNum(), born, source]);
+      break;
+    } catch (e) { if (i < 20 && /users_num_key/.test(e.message)) continue; throw taken(e); }
     const codes = await newCodes(id);
     await session(ctx, id);
     await verifyMail(ctx, await one('select * from users where id = $1', [id])).catch((e) => console.error('mail:', e.message));
-    return { me: await meView(id), codes };
+    // The owner sees new people arrive live, and new people are shown the owner's account and can choose to follow it.
+    emit((await q(`select id from users where role = 'founder' and id <> $1`, [id])).map((u) => u.id), { t: 'newuser' });
+    const owner = (await one(`select ${CARD('u')} c from users u where gold and not banned and id <> $1 order by (role = 'founder') desc, created_at limit 1`, [id]))?.c || null;
+    return { me: await meView(id), codes, owner };
   },
   async login(ctx, a) {
     const who = uname(a.username);
     await limit('login:' + ctx.ip + ':' + who, 8, 600000);
     await limit('login:' + ctx.ip, 60, 600000);
-    const u = await one('select * from users where username = $1 or (email = $1 and email_ok)', [who]);
+    const u = await one('select * from users where username = $1 or (email = $1 and email_ok) or num = $2', [who, who.replace(/[\s-]/g, '')]);
     if (!(await checkPassword(a.password, u?.pass)) || !u) throw new AppError('unauthorized', 'Wrong username or password.');
     if (u.banned) throw forbidden('This account has been suspended.');
     await session(ctx, u.id);
@@ -146,7 +173,10 @@ export const methods = {
     }
     if ('bio' in a) p.bio = clean(a.bio, 150);
     if ('website' in a) { p.website = clean(a.website, 100, true); if (p.website && !/^https?:\/\/[^\s]+$/i.test(p.website)) throw bad('The website must start with http:// or https://'); }
-    if ('avatar' in a) p.avatar = a.avatar === null ? null : (await claimMedia(ctx.uid, [{ id: a.avatar }], 1, 'public', ['image']))[0].id;
+    if (a.emoji) { // a designed emoji instead of a photo: e:<background>:<emoji>
+      const e = String(a.emoji.e || ''); if (!/\p{Extended_Pictographic}/u.test(e) || [...e].length > 8 || !/^g([1-9]|1[0-6])$/.test(a.emoji.bg)) throw bad('Choose an emoji.');
+      p.avatar = 'e:' + a.emoji.bg + ':' + e;
+    } else if ('avatar' in a) p.avatar = a.avatar === null ? null : (await claimMedia(ctx.uid, [{ id: a.avatar }], 1, 'public', ['image']))[0].id;
     if ('cover' in a) p.cover = a.cover === null ? null : (await claimMedia(ctx.uid, [{ id: a.cover }], 1, 'public', ['image']))[0].id;
     if ('private' in a) p.private = !!a.private;
     const keys = Object.keys(p);

@@ -1,7 +1,10 @@
 import { useState, useRef } from 'preact/hooks';
 import { I } from '../lib/icons.jsx';
 import { api, uploadImage, doLogout, forget, saveMe } from '../api.js';
-import { app, bus, useLoad, toast, openOverlay, getThemePref, setThemePref } from '../state.js';
+import { app, bus, useBus, useLoad, toast, openOverlay, openers, getThemePref, setThemePref, pref, setPref, FONTS, fontCss } from '../state.js';
+import { BGS } from './storyart.jsx';
+import { EmojiPicker } from './emoji.jsx';
+import { WALLS } from './group.jsx';
 import { cx, Img, Avatar, UserRow, Spinner, PageHead } from './common.jsx';
 import { Dialog, confirmBox } from './overlays.jsx';
 import { cropSquare } from '../lib/image.js';
@@ -27,7 +30,7 @@ function ProfileSection() {
   const [f, setF] = useState({ name: me.name, username: me.username, bio: me.bio, website: me.website });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
-  const file = useRef();
+  const file = useRef(); useBus('me', () => setBusy((b) => (b ? false : b === false ? 0 : false)));
   const changed = f.name !== me.name || f.username !== me.username || f.bio !== me.bio || f.website !== me.website;
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
   function done(p) {
@@ -70,6 +73,7 @@ function ProfileSection() {
           <div class="row-btns">
             <input ref={file} type="file" accept="image/*" hidden onChange={pick} />
             <button type="button" class="btn ghost sm" onClick={() => file.current.click()}>Change photo</button>
+            <button type="button" class="btn ghost sm" onClick={() => openers.emojiFace()}>Use an emoji</button>
             {me.avatar && <button type="button" class="btn ghost sm" onClick={remove}>Remove</button>}
           </div>
         </div>
@@ -162,6 +166,19 @@ function ThemeSection() {
   );
 }
 
+function LookSection() {
+  const [, t] = useState(0), set = (k, v) => { setPref(k, v); t((x) => x + 1); }, f = pref('font', 'figtree');
+  const seg = (k, d, list) => <div class="seg-tabs" role="radiogroup">{list.map(([v, l]) => <button key={v} type="button" role="radio" aria-checked={pref(k, d) === v} class={cx('tab', pref(k, d) === v && 'on')} onClick={() => set(k, v)}>{l}</button>)}</div>;
+  return <Section title="Your look" note="Saved on this device."><div class="lbl">Font of the whole app</div><div class="font-r">{Object.entries(FONTS).map(([k, [l]]) => <button key={k} type="button" class={cx(f === k && 'on')} aria-pressed={f === k} style={{ fontFamily: fontCss(k) }} onClick={() => set('font', k)}>{l}</button>)}</div>
+    <div class="lbl">Chat wallpaper</div><div class="walls">{WALLS.map((w) => <button key={w} type="button" class={cx('wall', w, pref('wall', 'w10') === w && 'on')} aria-label={'Wallpaper ' + w.slice(1)} aria-pressed={pref('wall', 'w10') === w} onClick={() => set('wall', w)} />)}</div>
+    <div class="lbl">Snow and festive lights</div>{seg('festive', 'auto', [['auto', 'In December'], ['on', 'Always'], ['off', 'Never']])}<div class="lbl">Open Blue Cench on</div>{seg('start', matchMedia('(min-width:1100px)').matches ? 'chats' : 'home', [['chats', 'Chats'], ['home', 'Home']])}</Section>;
+}
+const FACES = ['😎', '🦁', '👑', '🐼', '🦊', '🐯', '🦍', '🚀', '⚽', '🎧', '🎮', '💎', '🔥', '🌹', '🐘', '🦅', '🤖', '👻', '🥷', '🧑🏾‍🚀', '🎨', '🍀', '🌙', '⚡'];
+openers.emojiFace = () => openOverlay(({ close }) => {
+  const old = app.me.avatar?.startsWith('e:') ? app.me.avatar.split(':') : null, [e, setE] = useState(old ? old.slice(2).join(':') : '😎'), [bg, setBg] = useState(old ? old[1] : 'g9'), [more, setMore] = useState(false);
+  const save = async () => { try { app.me = await api.updateProfile({ emoji: { e, bg } }); saveMe(); bus.emit('me'); close(); toast('Your picture is an emoji now'); } catch (x) { toast(x.message, 'error'); } };
+  return <Dialog title="Emoji picture" close={close} footer={<button type="button" class="btn primary block" onClick={save}>Use this picture</button>}><div class="face-p"><Avatar user={{ name: 'x', avatar: 'e:' + bg + ':' + e }} size={132} /></div><div class="bgpick">{BGS.map((b) => <button key={b} type="button" class={cx('bgdot', b, bg === b && 'on')} aria-label={'Background ' + b.slice(1)} onClick={() => setBg(b)} />)}</div>{more ? <EmojiPicker onPick={setE} /> : <div class="faces">{FACES.map((x) => <button key={x} type="button" class={cx(e === x && 'on')} aria-label={x} onClick={() => setE(x)}>{x}</button>)}<button type="button" onClick={() => setMore(true)} aria-label="More emojis"><I n="plus" /></button></div>}<p class="muted small">Your photo is replaced. You can add a photo again in Settings.</p></Dialog>;
+}, { label: 'Emoji picture' });
 function PasswordSection() {
   const [f, setF] = useState({ a: '', b: '', c: '' });
   const [msg, setMsg] = useState({ err: '', ok: '' });
@@ -268,6 +285,7 @@ export function SettingsPage() {
       <AlertsSection />
       <TestSection />
       <ThemeSection />
+      <LookSection />
       <PasswordSection />
       <RecoverySection />
       <SessionsSection />
