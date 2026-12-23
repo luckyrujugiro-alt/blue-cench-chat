@@ -1,7 +1,7 @@
 import { render } from 'preact';
 import { useState } from 'preact/hooks';
 import { initApi, restoreSession, forget } from './api.js';
-import { app, bus, useBus, applyTheme, applyLook, pref, startRouter, closeAllOverlays, toast } from './state.js';
+import { app, bus, useBus, applyTheme, applyLook, getThemePref, pref, startRouter, closeAllOverlays, toast } from './state.js';
 import { Mark, GradientDefs } from './ui/common.jsx';
 import { OverlayHost } from './ui/overlays.jsx';
 import { AuthPage } from './ui/auth.jsx';
@@ -10,6 +10,7 @@ import { CallCard } from './ui/nearbycall.jsx';
 import { nearby, hasNative } from './nearby/host.js';
 import { Shell } from './ui/app.jsx';
 import { Toasts } from './ui/toasts.jsx';
+import { LockScreen } from './ui/lock.jsx';
 
 function Splash() { return <div class="splash"><GradientDefs /><Mark size={84} glow /></div>; }
 function Offline({ retry }) {
@@ -43,6 +44,7 @@ function Root() {
       {authed && <CallHost />}
       {hasNative() && <CallCard />}
       <OverlayHost />
+      {authed && <LockScreen />}
       <Toasts />
     </>
   );
@@ -50,7 +52,7 @@ function Root() {
 
 const root = document.getElementById('app');
 async function boot() {
-  applyTheme(); applyLook();
+  applyTheme(); applyLook(); setInterval(() => getThemePref() === 'clock' && applyTheme(), 60000);
   render(<Splash />, root);
   try {
     const p = initApi();

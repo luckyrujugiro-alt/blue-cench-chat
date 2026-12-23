@@ -11,7 +11,7 @@ import { openHub, attach, detach, beat, closeHub } from './hub.js';
 import { openMedia, upload, serve, sweepMedia } from './media.js';
 import { openPush } from './rpc/shared.js';
 import { call } from './rpc/index.js';
-import { typing, dropSignal } from './rpc/chat.js';
+import { typing, dropSignal, chatJobs } from './rpc/chat.js';
 import { signal, sweepCalls, iceServers } from './rpc/calls.js';
 import { SESSION_TTL } from './rpc/account.js';
 import { beacon } from './beacon.js';
@@ -180,6 +180,7 @@ servers[0].on('error', (e) => { console.error(e.code === 'EADDRINUSE' ? `Port ${
 const quiet = beacon({ port: servers[1] ? TLS_PORT : PORT, secure: !!servers[1], name: process.env.SERVER_NAME || os.hostname() });
 const every = (ms, fn) => setInterval(() => Promise.resolve().then(fn).catch((e) => console.error('job:', e.message)), ms);
 every(Number(process.env.SWEEP_MS || 5000), sweepCalls);
+every(Number(process.env.SWEEP_MS || 5000), chatJobs);
 every(30000, async () => { const seen = new Set(); for (const ws of wss.clients) { if (!ws.alive) { ws.terminate(); continue; } ws.alive = false; ws.ping(); if (ws.uid) seen.add(ws.uid); } for (const u of seen) await beat(u); });
 every(3600000, async () => { await sweepMedia(); const t = Date.now(); await q('delete from notes where expires < $1', [t]); await q('delete from tokens where expires < $1', [t]); await q('delete from sessions where last_at < $1', [t - SESSION_TTL]); await q('delete from notifs where at < $1', [t - 90 * 86400000]); });
 

@@ -37,6 +37,7 @@ function on(n, e) {
   if (e.t === 'friend') toast('You and ' + name + ' can chat now');
   if (e.t === 'declined') toast(name + ' said not now');
   if (e.t === 'group') toast('You were added to ' + n.groups[e.group].name);
-  if (e.t === 'msg') { const here = document.visibilityState === 'visible' && app.nbOpen === e.chat; if (here) n.read(e.chat); else { TONES.chime(); tell(e.name, e.m.x || { image: 'Photo', voice: 'Voice note', video: 'Video', file: 'File', drop: 'Large file' }[e.m.k]); if (document.visibilityState === 'visible') toast(e.name + ': ' + (e.m.x || 'New message').slice(0, 60)); } }
+  if (e.t === 'msg' && e.m.k === 'sos') { tell(e.m.by + ' calls for help', e.m.x); bus.emit('nbsos', { m: e.m, n }); return; }
+  if (e.t === 'msg') { const here = document.visibilityState === 'visible' && app.nbOpen === e.chat; if (here) n.read(e.chat); else { TONES.chime(); tell(e.name, e.m.x || { image: 'Photo', voice: 'Voice note', video: 'Video', file: 'File', drop: 'Large file', card: 'Poll, list or game' }[e.m.k]); if (document.visibilityState === 'visible') toast(e.name + ': ' + (e.m.x || 'New message').slice(0, 60)); } }
 }
 const tell = (title, text) => { if (document.visibilityState !== 'visible') window.bcNative.call('notify', { title, text }).catch(() => {}); };

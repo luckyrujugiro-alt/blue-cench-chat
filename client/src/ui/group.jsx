@@ -92,7 +92,8 @@ openers.groupInfo = (start) => openOverlay(({ close }) => {
 }, { label: 'Group details' });
 openers.addPeople = (c) => openOverlay(({ close }) => { const [sel, setSel] = useState([]); return <Dialog title="Add people" close={close} footer={<button type="button" class="btn primary block" disabled={!sel.length} onClick={() => api.addMembers({ id: c.id, members: sel.map((u) => u.id) }).then((r) => { close(); toast(r.added + ' added' + (r.skipped ? '. ' + r.skipped + ' only join groups made by people they follow.' : '')); }, err)}>Add</button>}><PeoplePicker sel={sel} setSel={setSel} skip={c.members.map((m) => m.id)} /></Dialog>; }, { label: 'Add people' });
 
-export const WALLS = ['w10', 'w8', 'w9', 'w11', 'w12', 'w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'w7'], PROW = ['w20', 'w21', 'w22', 'w23'];
+export { WALLS, PROW } from './walls.js';
+import { WALLS, PROW } from './walls.js';
 const COL = ['', '#2468e8', '#0f8f7f', '#7a4be0', '#c2347d', '#c4541a', '#2f7d32', '#475569'];
 openers.chatLook = (c) => openOverlay(({ close }) => {
   const [l, setL] = useState(c.look || {}), file = useRef();

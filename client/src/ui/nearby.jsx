@@ -1,7 +1,7 @@
 // Nearby: chat with devices around you over Bluetooth or Wi-Fi, without internet.
 import { useState, useEffect, useRef, useLayoutEffect } from 'preact/hooks';
 import { I } from '../lib/icons.jsx';
-import { app, bus, useBus, useLoad, open, openOverlay, toast, go, pref } from '../state.js';
+import { app, bus, useBus, useLoad, open, open as open_, openOverlay, toast, go, pref } from '../state.js';
 import { cx, Avatar, Verified, FollowButton, Empty, Spinner, PageHead, copyText } from './common.jsx';
 import { api } from '../api.js';
 import { Dialog, confirmBox, actionSheet } from './overlays.jsx';
@@ -9,6 +9,11 @@ import { TypingPill } from './typing.jsx';
 import { DropCard, FileIcon, sizeText as size } from './dropcard.jsx';
 import { hold, fetchDrop } from '../drop.js';
 import './camera.jsx';
+import { CardBody } from './cards.jsx';
+import { bigText, canSpeak, speak } from './tools.jsx';
+import { siren } from '../lib/sound.js';
+import { TickArt } from './tick.jsx';
+import { newCard } from '../lib/newcard.js';
 import { Recorder, VoicePlayer } from './voice.jsx';
 import { EmojiPicker, QUICK, used } from './emoji.jsx';
 import { resizeImage } from '../lib/image.js';
@@ -59,7 +64,7 @@ function List({ n, active, open }) {
   const connect = async (f) => { setBusy(f.addr); try { await n.connect(f.addr); } catch (e) { toast(f.name + ' did not answer. Open Nearby in Blue Cench on that device, and pair both devices in the Bluetooth settings if they ask.', 'error'); } setBusy(''); };
   return (
     <aside class="m-list">
-      <header class="m-head"><h1>Nearby</h1><button type="button" class="ibtn" aria-label="New nearby group" onClick={() => group(n)}><I n="users" s={20} /></button><button type="button" class="ibtn" aria-label="Nearby settings" onClick={() => settings(n)}><I n="sliders" s={20} /></button></header>
+      <header class="m-head"><h1>Nearby</h1><button type="button" class="ibtn" aria-label="Offline tools" onClick={() => open_('deviceTools', { sos: () => help(n) })}><I n="bolt" s={20} /></button><button type="button" class="ibtn" aria-label="New nearby group" onClick={() => group(n)}><I n="users" s={20} /></button><button type="button" class="ibtn" aria-label="Nearby settings" onClick={() => settings(n)}><I n="sliders" s={20} /></button></header>
       <div class="nb-st"><span class={cx('nb-dot', n.on && 'on')} /><span>{n.on ? <>Visible as <b>{n.me.name}</b><small class="muted">{[s.wifi && 'Wi-Fi', s.bt && 'Bluetooth'].filter(Boolean).join(' and ') || 'Turn on Bluetooth or Wi-Fi'}{s.bt === false && s.note && '. ' + s.note}</small></> : <>Nearby is off<small class="muted">Nobody can find this device</small></>}</span><input type="checkbox" class="switch" checked={!!n.on} aria-label="Nearby on or off" onChange={(e) => wake(n, e.target.checked)} /></div>
       <div class="convs">
         <button type="button" class="btn primary block nb-find" disabled={n.scanning} onClick={() => look(n)}><I n={n.scanning ? 'wifi' : 'search'} s={18} /> {n.scanning ? 'Looking around' : 'Look for devices'}</button>
@@ -94,17 +99,19 @@ const group = (n) => pick(n, 'New nearby group', 'Create', async (name, ids) => 
 
 // ---------- one chat ----------
 function Msg({ m, n, chat, isGroup }) {
-  const menu = () => openOverlay(({ close }) => { const it = (l, i, f, d) => <button type="button" class={cx('sheet-i', d && 'danger')} onClick={() => { close(); f(); }}><I n={i} s={20} /><span>{l}</span></button>; return <div class="dlg sheet">{!isGroup && <div class="qr">{QUICK.map((e) => <button key={e} type="button" onClick={() => { used(e); close(); n.react(chat, m.id, e); }} aria-label={'React ' + e}>{e}</button>)}</div>}{!isGroup && it('Reply', 'reply', () => bus.emit('nbreply', m))}{m.x && it('Copy text', 'copy', () => copyText(plain(m.x), 'Copied'))}{m.blob && it('Save to this device', 'download', () => save(m))}{m.mine && !isGroup && it('Delete for both', 'trash', () => n.remove(chat, m.id, true), true)}{it('Delete for me', 'trash', () => n.remove(chat, m.id), true)}<button type="button" class="sheet-i cancel" onClick={() => close()}>Cancel</button></div>; }, { label: 'Message options' });
+  const menu = () => openOverlay(({ close }) => { const it = (l, i, f, d) => <button type="button" class={cx('sheet-i', d && 'danger')} onClick={() => { close(); f(); }}><I n={i} s={20} /><span>{l}</span></button>; return <div class="dlg sheet">{!isGroup && <div class="qr">{QUICK.map((e) => <button key={e} type="button" onClick={() => { used(e); close(); n.react(chat, m.id, e); }} aria-label={'React ' + e}>{e}</button>)}</div>}{!isGroup && it('Reply', 'reply', () => bus.emit('nbreply', m))}{m.x && it('Copy text', 'copy', () => copyText(plain(m.x), 'Copied'))}{m.x && it('Show very big', 'expand', () => bigText(plain(m.x)))}{m.x && canSpeak() && it('Read aloud', 'speaker', () => speak(m.x))}{m.blob && it('Save to this device', 'download', () => save(m))}{m.mine && !isGroup && it('Delete for both', 'trash', () => n.remove(chat, m.id, true), true)}{it('Delete for me', 'trash', () => n.remove(chat, m.id), true)}<button type="button" class="sheet-i cancel" onClick={() => close()}>Cancel</button></div>; }, { label: 'Message options' });
   const t = useRef(0), press = { onContextMenu: (e) => { e.preventDefault(); menu(); }, onTouchStart: () => { t.current = setTimeout(menu, 480); }, onTouchEnd: () => clearTimeout(t.current), onTouchMove: () => clearTimeout(t.current) };
   if (m.gone) return <div class="bub theirs"><div class="bub-in gone"><I n="slash" s={14} /> Message deleted</div></div>;
   const rich = ['image', 'video'].includes(m.k), rx = [m.rx?.me, m.rx?.them].filter(Boolean), ratio = m.f?.w ? { aspectRatio: Math.min(1.9, Math.max(0.6, m.f.w / m.f.h)) } : undefined, part = m.part != null && m.part < 1;
   return (
-    <div class={cx('bub last', m.mine ? 'mine' : 'theirs', rich && 'rich', m.st === 'wait' && 'temp')}><div class="bub-col"><div class="bub-in" {...press}>
+    <div class={cx('bub last', m.mine ? 'mine' : 'theirs', rich && 'rich', m.k === 'card' && 'is-card', m.k === 'sos' && 'is-sos', m.st === 'wait' && 'temp')}><div class="bub-col"><div class="bub-in" {...press}>
       {isGroup && !m.mine && <span class="bub-n">{m.by}</span>}
       {m.re && <span class="bub-r"><b>{m.re.mine ? 'You' : n.peers[chat]?.name}</b><span>{m.re.x || 'Message'}</span></span>}
       {part && !m.blob ? <span class="nb-get">Receiving {m.f.name || 'a file'}, {Math.round(m.part * 100)}%</span> : m.k === 'image' ? <button type="button" class="bub-pic" style={ratio} onClick={() => view(m)} aria-label="Open photo"><img src={url(m.blob)} alt="Photo" /></button> : m.k === 'video' ? <span class="bub-pic" style={ratio}><video src={url(m.blob)} controls playsInline preload="metadata" /></span> : m.k === 'voice' ? <VoicePlayer src={url(m.blob)} dur={m.f.dur} peaks={m.f.peaks} id={m.id} /> : m.k === 'drop' ? <DropCard id={m.id} f={m.f} mine={m.mine} who={n.peers[chat]?.name} start={() => { const l = n.live(chat); if (!l) return toast('They are not in range.', 'error'); if (l.via !== 'wifi') return toast('Large files need the same Wi-Fi or hotspot. Turn on the hotspot of one device and connect the other.', 'error'); if (window.bcNative.platform === 'ios') return toast('The iPhone app cannot save files this big yet. Get it on a computer or an Android phone.', 'error'); fetchDrop(m.id, m.f, (d) => n.tell(chat, { t: 'd', id: m.id, m: d }), () => ({ iceServers: [] })); }} /> : m.k === 'file' ? <button type="button" class="bub-file" onClick={() => save(m)}><FileIcon name={m.f.name} /><span><b>{m.f.name}</b><small>{size(m.f.size)}</small></span><I n="download" s={18} /></button> : null}
+      {m.k === 'sos' && <b class="sos-t"><I n="horn" s={18} /> Call for help</b>}
+      {m.c && <CardBody d={m.c} me={n.me.id} name={(u) => (u === n.me.id ? 'You' : n.peers[chat]?.name || m.by || 'Someone')} act={(v) => n.play(chat, m.id, v).catch(err)} />}
       {m.x && <span class="bub-t"><Rich text={m.x} fmt /></span>}
-      <span class="bub-x">{part && m.mine && Math.round(m.part * 100) + '%  '}{m.hop > 1 && m.hop + ' steps  '}{clock(m.at)}{m.mine && !isGroup && <span class={cx('tick', m.st === 'read' && 'read')} role="img" aria-label={{ wait: 'Waiting', sent: 'Sent', got: 'Delivered', read: 'Read' }[m.st]}>{m.st === 'wait' ? <I n="clock" s={12} /> : <svg viewBox="0 0 20 12" width="16" height="10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M1 6.500l3.500 3.500L11.500 2" />{m.st !== 'sent' && <path d="M8.500 9l1 1L17.500 2" />}</svg>}</span>}</span>
+      <span class="bub-x">{part && m.mine && Math.round(m.part * 100) + '%  '}{m.hop > 1 && m.hop + ' steps  '}{clock(m.at)}{m.mine && !isGroup && <TickArt s={m.st} />}</span>
     </div>{rx.length > 0 && <div class="rx">{[...new Set(rx)].map((e) => <button type="button" key={e} onClick={() => m.rx.me === e && n.react(chat, m.id, e)}>{e}</button>)}</div>}</div></div>
   );
 }
@@ -122,7 +129,7 @@ function Chat({ n, id, back }) {
   const submit = (e) => { e?.preventDefault(); const t = text.trim(); if (!t) return; setText(''); setEmo(false); send({ x: t }); };
   async function files(list) { for (const f of [...list].slice(0, 10)) try { if (f.size > (link?.via === 'bt' ? MAXFILE : 25e6)) { if (isGroup) throw new Error('Send big files to one person, not to a group.'); const m = await n.send(id, { k: 'drop', f: { name: f.name, size: f.size, mime: f.type } }); hold(m.id, f); bus.emit('nb'); continue; } if (/^image\/(?!svg|gif)/.test(f.type)) { const r = await resizeImage(f, isGroup ? 800 : 1600, isGroup ? 0.6 : 0.82); send({ k: 'image', blob: r.blob, f: { w: r.w, h: r.h, name: f.name.replace(/\.\w+$/, '') + '.jpg' } }); } else if (/^video\/(mp4|webm)/.test(f.type)) { const v = await readVideo(f).catch(() => null); send({ k: v ? 'video' : 'file', blob: f, f: { name: f.name, w: v?.w, h: v?.h, dur: v?.dur } }); } else send({ k: 'file', blob: f, f: { name: f.name } }); } catch (e) { err(e); } }
   const camera = () => open('camera', { video: !isGroup, done: (s) => files([s.file || new File([s.blob], s.kind === 'image' ? 'photo.jpg' : 'video.' + (s.blob.type.includes('mp4') ? 'mp4' : 'webm'), { type: s.blob.type })]) });
-  const attach = () => actionSheet([{ label: 'Camera', icon: 'camera', onClick: camera }, { label: isGroup ? 'Photo' : 'Photo or video', icon: 'image', onClick: () => { file.current.accept = isGroup ? 'image/*' : 'image/*,video/*'; file.current.click(); } }, !isGroup && { label: 'File of any size', icon: 'file', onClick: () => { file.current.accept = ''; file.current.click(); } }], 'Send');
+  const attach = () => actionSheet([{ label: 'Camera', icon: 'camera', onClick: camera }, { label: isGroup ? 'Photo' : 'Photo or video', icon: 'image', onClick: () => { file.current.accept = isGroup ? 'image/*' : 'image/*,video/*'; file.current.click(); } }, { label: 'Poll, list, event or game', icon: 'chart', onClick: () => open('together', { one: isGroup, send: (x) => { const c1 = newCard(n.me.id, x, isGroup ? null : id); send({ k: 'card', c: c1 }); } }) }, { label: 'Drawing', icon: 'edit', onClick: () => open('sketch', (f) => files([f])) }, !isGroup && { label: 'File of any size', icon: 'file', onClick: () => { file.current.accept = ''; file.current.click(); } }], 'Send');
   const call = (kind) => { if (!link) return toast(c.name + ' is not in range.', 'error'); if (link.via !== 'wifi') return toast('Calls need both devices on the same Wi-Fi or hotspot. Send a voice note instead.', 'error'); bus.emit('nbdial', { peer: id, kind }); };
   const more = () => actionSheet(isGroup ? [id !== 'all' && { label: 'Add people in range', icon: 'plus', onClick: () => pick(n, 'Add people', 'Add', async (_, ids) => { for (const x of ids) await n.invite(id, x); toast('Added'); }) }, { label: 'Clear messages', icon: 'trash', danger: true, onClick: () => n.clear(id) }, id !== 'all' && { label: 'Leave group', icon: 'logout', danger: true, onClick: async () => { if (await confirmBox({ title: 'Leave ' + c.name + '?', ok: 'Leave', danger: true })) { n.leave(id); back(); } } }] : [
     { label: 'Safety code', icon: 'shield', onClick: async () => { const k = await n.code(id); openOverlay(({ close }) => <Dialog title="Safety code" close={close}><p class="muted">Open this on both devices. If the numbers match, nobody is in between you and {c.name}.</p><p class="nb-code">{k}</p></Dialog>, { label: 'Safety code' }); } },
@@ -152,3 +159,17 @@ export function NearbyApp() {
   return <div class={cx('msgs', ok && 'has-thread')}><List n={n} active={id} open={show} />{ok ? <Chat key={id} n={n} id={id} back={() => show(null)} /> : <section class="m-thread"><div class="m-empty"><I n="bt" s={54} /><h3>No internet needed</h3><p class="muted">Choose someone in range, or look for devices around you.</p></div></section>}</div>;
 }
 export function NearbyPage() { return hasNative() ? <NearbyApp /> : <div class="nb-page"><PageHead title="Nearby" /><Explain /></div>; }
+
+// ---------- a call for help: every device in reach sounds an alarm ----------
+let lastSos = 0;
+async function help(n) {
+  if (Date.now() - lastSos < 30000) return toast('You called a moment ago. Wait a little.', 'error'); lastSos = Date.now();
+  const at = await new Promise((ok) => { if (!navigator.geolocation || !window.isSecureContext) return ok(''); setTimeout(() => ok(''), 6000); navigator.geolocation.getCurrentPosition((p) => ok(` I am at ${p.coords.latitude.toFixed(5)}, ${p.coords.longitude.toFixed(5)}.`), () => ok(''), { timeout: 5500 }); });
+  try { if (!n.on) await wake(n, true); await n.send('all', { k: 'sos', x: 'I need help.' + at }); toast(n.links.size ? 'Sent to the devices around you' : 'No device is linked now. It goes out when one comes near, for 24 hours.'); } catch (e) { err(e); }
+}
+const heard = new Map();
+bus.on('nbsos', ({ m, n }) => {
+  if (Date.now() - m.at > 36e5 || Date.now() - (heard.get(m.sid) || 0) < 60000) return; heard.set(m.sid, Date.now()); const stop = siren(12); try { navigator.vibrate?.([600, 200, 600, 200, 600]); } catch {}
+  openOverlay(({ close }) => <div class="dlg sm sos-d"><div class="dlg-b center"><I n="horn" s={46} /><h2>{m.by} calls for help</h2><p>{m.x}</p><p class="muted">{m.hop > 1 ? 'Passed on by ' + (m.hop - 1) + (m.hop === 2 ? ' device' : ' devices') : 'Very near you'}, {timeAgo(m.at)}. If someone is in danger, call the emergency number of your country.</p></div><div class="dlg-act"><button type="button" class="btn danger" onClick={() => { stop(); close(); if (location.hash !== '#/nearby') go('#/nearby'); setTimeout(() => bus.emit('nbopen', 'all'), 300); }}>Open the room</button><button type="button" class="btn ghost" onClick={() => { stop(); close(); }}>Close</button></div></div>, { label: 'Call for help', sticky: true });
+  void n;
+});

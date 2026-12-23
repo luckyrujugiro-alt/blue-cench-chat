@@ -20,7 +20,7 @@ export async function profile(me, username) {
   if (r.relation !== 'self') await q('insert into visits values ($1,$2,$3) on conflict do nothing', [r.id, me, Math.floor(Date.now() / 86400000)]);
   return {
     cover: r.cover, kind: r.kind, biz: r.kind === 'business' ? r.biz : null, badges: await badgesOf(r.id),
-    id: r.id, username: r.username, name: r.name, avatar: r.avatar, verified: tick(r), pro: isPro(r), num: r.relation === 'self' || r.followed_by ? r.num : undefined, private: r.private, bio: r.bio, website: r.website,
+    id: r.id, username: r.username, name: r.name, avatar: r.avatar, verified: tick(r), pro: isPro(r), founder: r.role === 'founder' || undefined, deco: r.deco, num: r.relation === 'self' || r.followed_by ? r.num : undefined, private: r.private, bio: r.bio, website: r.website,
     posts: r.posts, followers: r.followers, following: r.following, relation: r.relation, followedBy: r.followed_by, blocked: r.blocked,
     visible: r.visible, admin: r.role !== 'user', joined: r.created_at, ring: r.visible ? r.ring : 0,
     mutual: mutual.map((m) => m.c), mutualCount: mutual[0]?.n || 0,

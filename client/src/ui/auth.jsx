@@ -4,7 +4,7 @@ import { api, authenticate, uploadImage, saveMe } from '../api.js';
 import { app, bus, openOverlay, useLoad, toast } from '../state.js';
 import { cx, Mark, Word, GradientDefs, Spinner, Empty, copyText, useDebounced, Avatar, Verified } from './common.jsx';
 import { cropSquare } from '../lib/image.js';
-import { Fx, Ribbons, Festive } from './fx.jsx';
+import { Fx, Scene, Festive } from './fx.jsx';
 import { TypingPill } from './typing.jsx';
 import { Dialog } from './overlays.jsx';
 
@@ -79,7 +79,7 @@ export function AuthPage() {
   const T = { login: ['Log in', 'Log in'], code: ['Reset your password', 'Set new password'], token: ['Choose a new password', 'Set new password'] }[mode];
   return (
     <div class="auth">
-      <GradientDefs /><Ribbons /><Festive />
+      <GradientDefs /><Scene /><Festive />
       <section class="auth-art"><Show /><div class="auth-copy"><h1>Connect beyond the internet</h1><p>Chat, call and send files of any size, online or straight between devices.</p></div></section>
       <section class="auth-form"><div class="auth-card">
         <span class="brand"><Mark size={58} glow /> <Word /></span>

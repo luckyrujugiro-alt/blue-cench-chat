@@ -31,14 +31,12 @@ export function Verified({ k }) { // blue, or gold for the owner and business ac
     </svg>
   );
 }
-// The Cench mark: a C that wears a crown.
-export const CROWN = 'M27 37 19.500 17.500 35 27.500 50 10 65 27.500 80.500 17.500 73 37Q50 30 27 37Z';
+// The Blue Cench mark: a neon chat bubble with the Bluetooth rune and signal dots.
 export function Mark({ size = 28, glow, flat }) {
-  const f = flat ? 'currentColor' : 'url(#cg)';
   return (
-    <svg class={cx('mark', glow && 'glow')} width={size} height={size} viewBox="8 2 84 96" aria-hidden="true">
-      <path d={CROWN} fill={f} /><g fill={f}><circle cx="19" cy="15" r="4.200" /><circle cx="50" cy="8" r="4.800" /><circle cx="81" cy="15" r="4.200" /></g>
-      <path d="M76 52C68 43 56 41 45 44 30 48 21 60 24 73 27 88 44 97 60 93 70 90.500 77 84 80 76 72 82 62 83 54 79 45 75 42 66 47 59 52 52 64 50 76 52Z" fill={f} />
+    <svg class={cx('mark', glow && 'glow')} width={size} height={size} viewBox="14 14 72 72" aria-hidden="true">
+      <g fill="none" stroke={flat ? 'currentColor' : 'url(#cg)'} stroke-linecap="round" stroke-linejoin="round"><path stroke-width="5.500" d="M33 20h34a13 13 0 0 1 13 13v24a13 13 0 0 1-13 13H42L28 81V69.500A13 13 0 0 1 20 57V33a13 13 0 0 1 13-13z" /><path stroke-width="4.600" d="M39.500 35.500l20 18.500-10 9V27l10 9-20 18.500" /></g>
+      <g fill={flat ? 'currentColor' : '#2cc4ff'}><circle cx="34" cy="45" r="2.200" /><circle cx="66" cy="45" r="2.700" /><circle cx="66.500" cy="34.500" r="2" /><circle cx="66.500" cy="55.500" r="2" /></g>
     </svg>
   );
 }
@@ -46,13 +44,16 @@ export const Word = () => <span class="word">Blue <b>Cench</b></span>;
 export function GradientDefs() {
   return (
     <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><defs>
-      <linearGradient id="cg" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#5b2bff" /><stop offset=".45" stop-color="#1f6dff" /><stop offset="1" stop-color="#9fdcff" /></linearGradient>
+      <linearGradient id="cg" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#0a6cff" /><stop offset="1" stop-color="#2cc4ff" /></linearGradient>
     </defs></svg>
   );
 }
 export const Skeleton = ({ n = 3, kind = 'row' }) => <div class={'sk sk-' + kind} role="status" aria-label="Loading">{Array.from({ length: n }, (_, i) => <span key={i}><i /><b /><em /></span>)}</div>;
 
 // ring: 0 none, 1 unseen stories, 2 seen. n: how many stories (the ring is cut into n arcs).
+// The style a person chose for their name, and the small mood next to it.
+export const nm = (u) => (u?.deco?.name ? 'nm nm-' + u.deco.name : undefined);
+export const Mood = ({ u }) => (u?.deco?.mood ? <span class="mood" title={u.deco.mood.t || 'Mood'}>{u.deco.mood.e}</span> : null);
 export function Avatar({ user, size = 40, ring = 0, n = 1 }) {
   const u = user || {};
   const fb = (u.name || u.username || '?').trim().charAt(0).toUpperCase();
@@ -65,6 +66,7 @@ export function Avatar({ user, size = 40, ring = 0, n = 1 }) {
           <circle cx="50" cy="50" r="47" fill="none" pathLength="100" stroke-dasharray={seg} transform="rotate(-90 50 50)" />
         </svg>
       )}
+      {u.deco?.frame && !ring && <i class={'fr fr-' + u.deco.frame} aria-hidden="true" />}
       <span class="av-in">
         {em ? <span class={cx('av-em', em[1])}><i>{em.slice(2).join(':')}</i></span> : u.avatar?.startsWith?.('data:image/') ? <img src={u.avatar} alt="" class="av-img" /> : u.avatar ? <Img id={u.avatar} alt="" class="av-img" /> : <span class="av-fb" style={{ background: 'hsl(' + hue(u.username || 'x') + ' 48% 38%)' }}>{fb}</span>}
       </span>

@@ -3,7 +3,7 @@ import { q, one, tx } from '../db.js';
 import { emit } from '../hub.js';
 import { mailOn, sendMail } from '../mail.js';
 import { AppError, bad, forbidden, notFound, rid, sha, secret, hashPassword, checkPassword, clean, limit, DAY } from '../util.js';
-import { claimMedia, pushKey, PUSH_HOSTS, notify, unnotify, tick, isPro, CARD } from './shared.js';
+import { claimMedia, pushKey, PUSH_HOSTS, notify, unnotify, tick, isPro, CARD, deco } from './shared.js';
 import { leaveAllGroups } from './chat.js';
 
 export const SESSION_TTL = 60 * DAY;
@@ -28,7 +28,7 @@ export const PREFS = { lastSeen: 'all', receipts: true, whoMessage: 'all', whoCa
 export async function meView(uid) {
   const u = await one(`select u.*, (select count(*)::int from posts where user_id = u.id) posts from users u where id = $1`, [uid]);
   return {
-    id: u.id, username: u.username, name: u.name, avatar: u.avatar, verified: tick(u), pro: isPro(u), proUntil: Number(u.pro_until), num: u.num, born: u.born && new Date(u.born).toISOString().slice(0, 10), private: u.private, bio: u.bio, website: u.website, cover: u.cover, kind: u.kind, biz: u.biz,
+    id: u.id, username: u.username, name: u.name, avatar: u.avatar, verified: tick(u), pro: isPro(u), proUntil: Number(u.pro_until), num: u.num, deco: u.deco, born: u.born && new Date(u.born).toISOString().slice(0, 10), private: u.private, bio: u.bio, website: u.website, cover: u.cover, kind: u.kind, biz: u.biz,
     email: u.email, emailOk: u.email_ok, role: u.role, admin: u.role !== 'user', prefs: { ...PREFS, ...u.prefs }, codesLeft: u.recovery.length,
     posts: u.posts, followers: u.followers, following: u.following, joined: u.created_at,
   };
@@ -178,6 +178,7 @@ export const methods = {
       p.avatar = 'e:' + a.emoji.bg + ':' + e;
     } else if ('avatar' in a) p.avatar = a.avatar === null ? null : (await claimMedia(ctx.uid, [{ id: a.avatar }], 1, 'public', ['image']))[0].id;
     if ('cover' in a) p.cover = a.cover === null ? null : (await claimMedia(ctx.uid, [{ id: a.cover }], 1, 'public', ['image']))[0].id;
+    if (a.deco && typeof a.deco === 'object') p.deco = JSON.stringify(deco(ctx.user.deco, a.deco));
     if ('private' in a) p.private = !!a.private;
     const keys = Object.keys(p);
     if (keys.length) try { await q(`update users set ${keys.map((k, i) => `${k} = $${i + 2}`).join(', ')} where id = $1`, [ctx.uid, ...keys.map((k) => p[k])]); } catch (e) { throw taken(e); }
@@ -191,14 +192,23 @@ export const methods = {
   },
   async setPrefs(ctx, a) {
     const cur = { ...PREFS, ...ctx.user.prefs };
-    const choice = { lastSeen: ['all', 'none'], whoMessage: ['all', 'following'], whoCall: ['all', 'following'], whoGroup: ['all', 'following'], sound: ['chime', 'pop', 'drop', 'off'] };
+    const choice = { lastSeen: ['all', 'none'], whoMessage: ['all', 'following'], whoCall: ['all', 'following'], whoGroup: ['all', 'following'], sound: ['chime', 'pop', 'drop', 'bell', 'marimba', 'bubble', 'space', 'drum', 'off'] };
     for (const [k, v] of Object.entries(a)) {
       if (choice[k]?.includes(v)) cur[k] = v;
       else if (k === 'alerts' && v && typeof v === 'object') { cur.alerts = { ...PREFS.alerts, ...cur.alerts }; for (const x of Object.keys(PREFS.alerts)) if (x in v) cur.alerts[x] = !!v[x]; }
       else if (['receipts', 'discoverable'].includes(k)) cur[k] = !!v;
+      else if (k === 'goal') cur.goal = Math.min(1e9, Math.max(1, Math.floor(Number(v)) || 150));
+      else if (k === 'quiet') { const n = (x, hi) => Math.min(hi, Math.max(0, Math.round(Number(x) || 0))); cur.quiet = { on: !!v?.on, from: n(v?.from, 1439), to: n(v?.to, 1439), tz: Math.min(840, Math.max(-840, Math.round(Number(v?.tz) || 0))) }; }
     }
     await q('update users set prefs = $2 where id = $1', [ctx.uid, JSON.stringify(cur)]);
     return meView(ctx.uid);
+  },
+  // Everything this account wrote, as one file for its owner.
+  async myData(ctx) {
+    await limit('data:' + ctx.uid, 5, 3600000); const { codesLeft, ...me } = await meView(ctx.uid), L = 50000;
+    return { made: new Date().toISOString(), account: me, following: (await q('select u.username from follows f join users u on u.id = f.b where f.a = $1', [ctx.uid])).map((x) => x.username), followers: (await q('select u.username from follows f join users u on u.id = f.a where f.b = $1', [ctx.uid])).map((x) => x.username),
+      posts: await q('select id, caption, tags, location, at from posts where user_id = $1 order by at', [ctx.uid]), comments: await q('select post_id, text, at from comments where user_id = $1 order by at', [ctx.uid]), stories: await q('select id, text, at from stories where user_id = $1 order by at', [ctx.uid]),
+      messages: await q('select conv_id chat, kind, text, at from messages where from_id = $1 and not deleted order by id desc limit ' + L, [ctx.uid]) };
   },
   async changePassword(ctx, { oldPassword, newPassword }) {
     pwOk(newPassword);

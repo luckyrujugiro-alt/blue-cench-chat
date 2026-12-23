@@ -1,3 +1,12 @@
+# Blue Cench 4.1: what was checked
+
+- 18 server tests, 4 offline engine tests, and every browser suite, all passing. New suite: `test/ui_studio.py`.
+- Every message shape on dark and light, looked at one by one. White words on all 16 colours have a contrast of at least 4.5 to 1.
+- Two copies of the packaged Linux app: offline chat, video call, and a 700 MB file.
+- An account made with 4.0, opened with 4.1: messages, golden tick, follower and number are kept.
+- Offline games and the call for help: tested between two browser windows joined by the real Nearby code over a local network link, not between two phones.
+- Not tested: real phones, Windows, Mac, iPhone, real Bluetooth, real notifications on a closed phone.
+
 # Blue Cench 4.0: what was built and what was checked
 
 ## New in 3.0

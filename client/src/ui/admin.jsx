@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'preact/hooks';
-import { api } from '../api.js';
-import { app, useLoad, useInfinite, useBus, toast, bus } from '../state.js';
+import { api, saveMe } from '../api.js';
+import { app, useLoad, useInfinite, useBus, toast, bus, open } from '../state.js';
 import { cx, Img, Avatar, Mark, Verified, Spinner, Empty, UserRow, PageHead, Sentinel, ErrorBox, useDebounced } from './common.jsx';
 import { confirmBox, actionSheet } from './overlays.jsx';
 import { num3 } from './auth.jsx';
@@ -20,6 +20,13 @@ function Chart({ title, data, from }) {
   );
 }
 const FROM = { lucky: 'You told them', friend: 'A friend', whatsapp: 'WhatsApp', instagram: 'Instagram', tiktok: 'TikTok', youtube: 'YouTube', school: 'School', search: 'Search', other: 'Another way' };
+// The owner's goal. The number is always the real count of people who follow; only the goal can be chosen.
+function Goal({ n }) {
+  const [g, setG] = useState(app.me.prefs.goal || 150), [ed, setEd] = useState(false), [v, setV] = useState(g), pc = Math.min(100, (n / g) * 100);
+  const save = async (e) => { e.preventDefault(); try { app.me = await api.setPrefs({ goal: v }); saveMe(); setG(app.me.prefs.goal); setEd(false); toast('Goal saved'); } catch (x) { toast(x.message, 'error'); } };
+  return <section class="card goal"><div class="goal-t"><b>{n >= g ? 'You reached your goal!' : 'Your follower goal'}</b><span>{n.toLocaleString()} of {g.toLocaleString()} followers</span></div><div class="goal-b" role="progressbar" aria-label="Follower goal" aria-valuemin={0} aria-valuemax={g} aria-valuenow={Math.min(n, g)}><i style={{ width: (n ? Math.max(2, pc) : 0) + '%' }} /></div>
+    {ed ? <form class="row st-code" onSubmit={save}><input class="fld" type="number" min="1" max="1000000000" value={v} onInput={(e) => setV(e.target.value)} aria-label="New goal" /><button type="submit" class="btn primary">Save goal</button></form> : <div class="row-btns"><button type="button" class="btn primary sm" onClick={() => open('invite')}>Invite people</button><button type="button" class="btn ghost sm" onClick={() => { setV(n >= g ? g * 2 : g); setEd(true); }}>Change goal</button><span class="muted small">{n >= g ? 'Choose the next one.' : (g - n).toLocaleString() + ' to go'}</span></div>}</section>;
+}
 function Overview({ go: to }) {
   const S = useLoad(() => api.adminStats(), []), P = useLoad(() => api.adminPeople(), []), all = () => { S.reload(); P.reload(); };
   useEffect(() => { const t = setInterval(all, 15000); return () => clearInterval(t); }, []); useBus('evt', (e) => e.t === 'newuser' && all());
@@ -30,6 +37,7 @@ function Overview({ go: to }) {
     <div class="ad-top"><section class="ad-hero"><small>Accounts</small><b>{s.users.toLocaleString()}</b><p>{s.today ? '+' + s.today + ' today' : 'Nobody new yet today'}, {s.week} in 7 days</p><Mark size={150} flat /></section>
       <section class="ad-hero now"><small>Online now</small><b>{s.online.toLocaleString()}</b><p>{s.active} in the last 24 hours</p><span class="ad-faces">{p.online.slice(0, 7).map((u) => <Avatar key={u.id} user={u} size={34} />)}</span></section>
       <section class="ad-hero gold"><small>Pro income, 30 days</small><b>{p.money.length ? money(p.money[0].month || 0, p.money[0].currency) : '0'}</b><p>{p.money.length ? p.money.map((m) => money(m.total, m.currency)).join(', ') + ' in total' : 'Open Pro to start earning'}</p><button type="button" class="btn ghost sm" onClick={() => to('Pro')}>{p.waiting ? plural(p.waiting, 'payment') + ' to check' : 'Pro settings'}</button></section></div>
+    <Goal n={s.mine} />
     <div class="stats-g">{[['Blue ticks', p.ticks.blue], ['Golden ticks', p.ticks.gold], ['Pro accounts', p.ticks.pro], ['Messages', s.messages], ['Posts', s.posts], ['Stories', s.stories], ['Groups', s.groups], ['Calls', s.calls]].map(([l, n]) => <div class="stat-c" key={l}><b>{count(n)}</b><span>{l}</span></div>)}</div>
     <div class="two"><section class="rcard"><header><h2>Newest people</h2><button type="button" class="lnk-btn" onClick={() => to('Accounts')}>See all</button></header>{p.fresh.map((u) => <Face key={u.id} u={u} sub={num3(u.num) + ', ' + (timeAgo(u.joined) === 'now' ? 'just now' : timeAgo(u.joined)) + (u.source ? ', ' + FROM[u.source] : '')} />)}</section>
       <section class="rcard"><header><h2>How people found you</h2></header>{p.sources.length ? p.sources.map((x) => <div class="src" key={x.source}><span>{FROM[x.source]}</span><div class="meter"><i style={{ width: (x.n / most) * 100 + '%' }} /></div><b>{x.n}</b></div>) : <p class="muted">New accounts answer this when they sign up.</p>}<header class="ad-h2"><h2>Online now</h2></header><div class="ad-on">{p.online.map((u) => <Face key={u.id} u={u} sub={num3(u.num)} />)}</div></section></div>
@@ -39,13 +47,13 @@ function Overview({ go: to }) {
 }
 async function exportAll() { const { items } = await api.adminExport(), k = Object.keys(items[0] || {}), q = (v) => { v = String(v ?? ''); if (/^[=+@-]/.test(v)) v = "'" + v; return '"' + v.replace(/"/g, '""') + '"'; }, csv = [k.join(','), ...items.map((x) => k.map((c) => q(['joined', 'seen'].includes(c) ? new Date(Number(x[c])).toISOString() : x[c])).join(','))].join('\r\n'), a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv' })); a.download = 'blue-cench-accounts.csv'; a.click(); }
 function Reports({ run }) {
-  const R = useLoad(() => api.reports(), []), W = { post: 'Post', comment: 'Comment', user: 'Account', group: 'Group', message: 'Message' };
+  const R = useLoad(() => api.reports(), []), W = { post: 'Post', comment: 'Comment', user: 'Account', group: 'Group', message: 'Message', idea: 'Idea' };
   return (
-    <section class="card set"><h2>Reports</h2>
+    <section class="card set"><h2>Reports and ideas</h2>
       {!R.data ? <Spinner /> : !R.data.items.length ? <p class="muted">No open reports.</p> : R.data.items.map((r) => (
-        <div class="rep" key={r.id}><div class="rep-t"><b>{W[r.kind]}</b><span>{r.preview || '(photo)'}</span><span class="muted">Reason: {r.reason}. Reported by @{r.by}, {timeAgo(r.at)}.</span>
+        <div class="rep" key={r.id}><div class="rep-t"><b>{W[r.kind]}</b><span>{r.preview || '(photo)'}</span><span class="muted">{r.kind !== 'idea' && 'Reason: ' + r.reason + '. '}{r.kind === 'idea' ? 'Sent' : 'Reported'} by @{r.by}, {timeAgo(r.at)}.</span>
           {r.kind === 'post' && <a class="lnk" href={'#/p/' + r.target}>Open the post</a>}{r.kind === 'user' && <a class="lnk" href={'#/u/' + r.preview.slice(1)}>Open the profile</a>}</div>
-          <div class="row-btns"><button type="button" class="btn ghost sm" onClick={() => run(api.resolveReport({ id: r.id }), 'Report closed').then(R.reload)}>Close report</button>{['post', 'comment', 'message'].includes(r.kind) && <button type="button" class="btn danger sm" onClick={() => run(api.resolveReport({ id: r.id, remove: true }), 'Removed').then(R.reload)}>Remove it</button>}</div></div>))}
+          <div class="row-btns"><button type="button" class="btn ghost sm" onClick={() => run(api.resolveReport({ id: r.id }), r.kind === 'idea' ? 'Marked as read' : 'Report closed').then(R.reload)}>{r.kind === 'idea' ? 'Mark as read' : 'Close report'}</button>{['post', 'comment', 'message'].includes(r.kind) && <button type="button" class="btn danger sm" onClick={() => run(api.resolveReport({ id: r.id, remove: true }), 'Removed').then(R.reload)}>Remove it</button>}</div></div>))}
     </section>
   );
 }

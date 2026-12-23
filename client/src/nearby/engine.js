@@ -1,3 +1,4 @@
+import { playCard, readCard } from '../../../server/rpc/cards-core.js';
 // Offline chat between devices. This file holds the whole protocol; the app around it only moves raw bytes over
 // Bluetooth or Wi-Fi. It uses the platform's own cryptography (WebCrypto), and no server takes part.
 //
@@ -20,6 +21,7 @@ export const MAXFILE = 60 * 1024 * 1024, MAXGROUP = 160 * 1024;
 const nonce = (n) => { const u = new Uint8Array(12); new DataView(u.buffer).setBigUint64(4, BigInt(n)); return u; };
 const str = (v, n) => String(v ?? '').slice(0, n), num = (v, hi = 1e15) => Math.min(hi, Math.max(0, Number(v) || 0));
 
+const unpack = (x) => { try { return readCard(JSON.parse(x)); } catch { return null; } };
 export class Nearby {
   constructor({ native, store, onChange = () => {}, onEvent = () => {} }) { Object.assign(this, { native, store, onChange, onEvent, links: new Map(), found: new Map(), servers: new Map(), peers: {}, groups: {}, relay: [], seen: new Set(), files: new Map(), typing: {}, state: {}, sending: {} }); }
   // ---------- start ----------
@@ -119,12 +121,14 @@ export class Nearby {
     else if (o.t === 'rx') { const m = (await this.msgs(p.id)).find((x) => x.id === o.id); if (m) { m.rx = { ...m.rx, them: str(o.e, 12) }; this.keep(p.id); } }
     else if (o.t === 'm') {
       const ms = await this.msgs(p.id), id = str(o.id, 24); if (!id) return;
-      const m = { id, k: ['text', 'image', 'voice', 'video', 'file', 'drop'].includes(o.k) ? o.k : 'text', x: str(o.x, 4000), at: Math.min(num(o.at), Date.now()) || Date.now(), re: o.re ? { x: str(o.re.x, 120), mine: !o.re.mine } : undefined };
+      const m = { id, k: ['text', 'image', 'voice', 'video', 'file', 'drop', 'card'].includes(o.k) ? o.k : 'text', x: str(o.x, 4000), at: Math.min(num(o.at), Date.now()) || Date.now(), re: o.re ? { x: str(o.re.x, 120), mine: !o.re.mine } : undefined };
       const have = ms.find((x) => x.id === id); if (have) return this.put(l, { t: 'ack', id });
       if (o.k === 'drop') m.f = { name: str(o.f?.name, 160).replace(/[\\/:*?"<>|]/g, '_') || 'file', mime: str(o.f?.mime, 80), size: num(o.f?.size, 2 ** 40) };
       else if (o.f) { const size = num(o.f.size); if (!size || size > MAXFILE) return; m.f = { name: str(o.f.name, 120) || 'file', mime: str(o.f.mime, 80), size, dur: num(o.f.dur, 36000), w: num(o.f.w, 20000), h: num(o.f.h, 20000), peaks: Array.isArray(o.f.peaks) ? o.f.peaks.slice(0, 64).map((x) => num(x, 100)) : undefined }; this.files.set(p.id + id, { m, parts: [], got: 0, l }); return this.onChange(); }
+      if (m.k === 'card') { m.c = unpack(o.x); if (!m.c) return; m.x = ''; }
       this.typing[p.id] = 0; this.put(l, { t: 'ack', id }); await this.add(p.id, m);
     }
+    else if (o.t === 'mv') { const m = (await this.msgs(p.id)).find((x) => x.id === o.id && x.c); if (m) try { playCard(m.c, p.id, p.name, o.v); this.keep(p.id); } catch { /* not allowed by the rules */ } }
     else if (o.t === 'gi' && o.g) { const g = { id: str(o.g.id, 24), name: str(o.g.name, 60) || 'Group', key: str(o.g.key, 64) }; if (!g.id || g.id === 'all' || unb64(g.key).length !== 32) return; if (!this.groups[g.id]) { this.groups[g.id] = { ...g, by: p.name, unread: 0, at: Date.now(), last: p.name + ' added you' }; this.save('groups'); this.onEvent({ t: 'group', group: g.id }); for (const e of this.relay.filter((e) => e.g === g.id)) await this.open_(e); this.onChange(); } }
     else if (o.t === 'c') this.onEvent({ t: 'call', peer: p.id, m: o.m });
     else if (o.t === 'd') this.onEvent({ t: 'drop', peer: p.id, id: str(o.id, 24), m: o.m });
@@ -141,7 +145,7 @@ export class Nearby {
   keep(id) { clearTimeout((this.kt ||= {})[id]); this.kt[id] = setTimeout(() => this.store.set('m:' + id, this.box[id].slice(-1500)), 200); this.onChange(); }
   async add(id, m) {
     const ms = await this.msgs(id), t = this.peers[id] || this.groups[id]; if (!t || ms.some((x) => x.id === m.id)) return;
-    ms.push(m); t.at = Date.now(); t.last = m.x || { image: 'Photo', voice: 'Voice note', video: 'Video', file: 'File', drop: 'Large file' }[m.k] || ''; if (!m.mine) t.unread = (t.unread || 0) + 1;
+    ms.push(m); t.at = Date.now(); t.last = m.x || { image: 'Photo', voice: 'Voice note', video: 'Video', file: 'File', drop: 'Large file', card: 'Poll, list or game' }[m.k] || ''; if (!m.mine) t.unread = (t.unread || 0) + 1;
     this.save(this.peers[id] ? 'peers' : 'groups'); this.keep(id); if (!m.mine) this.onEvent({ t: 'msg', chat: id, m, name: t.name });
   }
   read(id) { const t = this.peers[id] || this.groups[id]; if (!t?.unread) return; t.unread = 0; this.save(this.peers[id] ? 'peers' : 'groups'); if (this.peers[id]) this.msgs(id).then((ms) => this.tell(id, { t: 'read', at: Math.max(0, ...ms.filter((m) => !m.mine).map((m) => m.at)) || Date.now() })); this.onChange(); }
@@ -153,10 +157,12 @@ export class Nearby {
   async code(id) { const p = this.peers[id], h = await sha(cat(...[unb64(this.me.ap), unb64(p.key)].sort((a, b) => (hex(a) < hex(b) ? -1 : 1)))); let s = ''; for (let i = 0; i < 6; i++) s += String(((h[i * 4] << 24 | h[i * 4 + 1] << 16 | h[i * 4 + 2] << 8 | h[i * 4 + 3]) >>> 0) % 100000).padStart(5, '0') + ' '; return s.trim(); }
 
   // ---------- sending ----------
-  async send(id, { k = 'text', x = '', blob, f, re }) {
-    if (this.groups[id]) return this.shout(id, { k, x, blob, f });
+  // A vote or a move. Both devices follow the same rules, so both show the same board.
+  async play(id, mid, v) { const m = (await this.msgs(id)).find((x) => x.id === mid); if (!m?.c || this.groups[id]) return; if (!this.live(id)) throw new Error('They are out of range. You can play when both devices are near.'); if (m.mine && m.st === 'wait') throw new Error('This is not delivered yet.'); playCard(m.c, this.me.id, this.me.name, v); this.tell(id, { t: 'mv', id: mid, v }); this.keep(id); }
+  async send(id, { k = 'text', x = '', blob, f, re, c }) {
+    if (this.groups[id]) return this.shout(id, { k, x: c ? JSON.stringify(c) : x, blob, f });
     if (blob && blob.size > MAXFILE) throw new Error('Files up to 60 MB can be sent nearby.');
-    const m = { id: newId(), k, x: str(x, 4000), at: Date.now(), mine: true, st: 'wait', re, ...(blob ? { blob, f: { ...f, size: blob.size, mime: blob.type || 'application/octet-stream' } } : k === 'drop' ? { f } : {}) };
+    const m = { id: newId(), k, x: str(x, 4000), at: Date.now(), mine: true, st: 'wait', re, ...(c ? { c: JSON.parse(JSON.stringify(c)), c0: JSON.stringify(c) } : {}), ...(blob ? { blob, f: { ...f, size: blob.size, mime: blob.type || 'application/octet-stream' } } : k === 'drop' ? { f } : {}) };
     await this.add(id, m); this.flush(id); return m;
   }
   // Sends what is waiting, oldest first. If the link breaks, the rest goes out the next time both are near.
@@ -165,7 +171,7 @@ export class Nearby {
     try {
       for (const m of (await this.msgs(id)).filter((m) => m.mine && m.st === 'wait')) {
         const l = this.live(id); if (!l || this.peers[id]?.state !== 'friend') break;
-        if (!(await this.put(l, { t: 'm', id: m.id, k: m.k, x: m.x, at: m.at, f: m.f, re: m.re }))) break;
+        if (!(await this.put(l, { t: 'm', id: m.id, k: m.k, x: m.c0 || m.x, at: m.at, f: m.f, re: m.re }))) break;
         if (m.blob) { const head = cat(new Uint8Array([1]), enc.encode(m.id)); let ok = true; for (let o = 0; o < m.blob.size && ok; o += CHUNK) { ok = await this.seal(l, cat(head, new Uint8Array(await m.blob.slice(o, o + CHUNK).arrayBuffer()))).then(() => true, () => false); m.part = Math.min(1, (o + CHUNK) / m.blob.size); this.onChange(); } delete m.part; if (!ok) break; }
         if (m.st === 'wait') m.st = 'sent'; this.keep(id); const t = m.id; setTimeout(() => { const x = this.box[id].find((y) => y.id === t); if (x && x.st === 'sent') { x.st = 'wait'; this.flush(id); } }, 20000 + (m.f?.size || 0) / 20);
       }
@@ -184,7 +190,7 @@ export class Nearby {
     const at = Date.now(), id = newId(), o = { n: this.me.name, g: this.me.sp, k, x: str(x, 4000), ...(blob ? { f: { ...f, size: blob.size, mime: blob.type }, d: b64(new Uint8Array(await blob.arrayBuffer())) } : {}) }, body = JSON.stringify(o);
     const sig = b64(new Uint8Array(await C.sign(SG, this.ks, enc.encode(gid + '|' + id + '|' + at + '|' + body)))), plain = enc.encode(JSON.stringify({ body, sig }));
     const e = { id, g: gid, at, hop: 0, b: b64(g.open ? plain : await this.gseal(g, plain)) };
-    this.pass(e); await this.add(gid, { id, k, x: o.x, at, mine: true, st: this.links.size ? 'sent' : 'wait', ...(blob ? { blob, f: o.f } : {}) });
+    this.pass(e); await this.add(gid, { id, k, ...(k === 'card' ? { c: unpack(o.x) } : {}), x: k === 'card' ? '' : o.x, at, mine: true, st: this.links.size ? 'sent' : 'wait', ...(blob ? { blob, f: o.f } : {}) });
   }
   async gseal(g, u) { const iv = crypto.getRandomValues(new Uint8Array(12)), key = await C.importKey('raw', unb64(g.key), 'AES-GCM', false, ['encrypt']); return cat(iv, new Uint8Array(await C.encrypt({ name: 'AES-GCM', iv, additionalData: enc.encode(g.id) }, key, u))); }
   pass(e, from) { this.seen.add(e.id); this.relay.push(e); this.relay = this.relay.filter((x) => x.at > Date.now() - DAY).slice(-300); this.save('relay'); const done = new Set([from?.peer]); for (const l of this.links.values()) if (l.peer && !done.has(l.peer) && this.live(l.peer) === l) this.put(l, { t: 'r', ...e }); }
@@ -202,7 +208,8 @@ export class Nearby {
       if (!(await C.verify(SG, await C.importKey('raw', key, DS, false, ['verify']), unb64(sig), enc.encode(e.g + '|' + e.id + '|' + e.at + '|' + body)))) return;
       const sid = hex(await sha(key)).slice(0, 24); if (sid === this.me.sid || Object.values(this.peers).some((p) => p.sign === o.g && p.state === 'blocked')) return;
       const data = o.d ? unb64(o.d) : null; if (data && data.length > MAXGROUP) return;
-      await this.add(e.g, { id: e.id, k: ['text', 'image', 'voice'].includes(o.k) ? o.k : 'text', x: str(o.x, 4000), at: e.at, by: str(o.n, 40) || 'Someone', sid, hop: e.hop, ...(data ? { blob: new Blob([data], { type: str(o.f?.mime, 80) }), f: { ...o.f, peaks: Array.isArray(o.f?.peaks) ? o.f.peaks.slice(0, 64).map((x) => num(x, 100)) : undefined } } : {}) });
+      const card = o.k === 'card' ? unpack(o.x) : null; if (o.k === 'card' && !card) return;
+      await this.add(e.g, { id: e.id, k: ['text', 'image', 'voice', 'card', 'sos'].includes(o.k) ? o.k : 'text', ...(card ? { c: card } : {}), x: card ? '' : str(o.x, 4000), at: e.at, by: str(o.n, 40) || 'Someone', sid, hop: e.hop, ...(data ? { blob: new Blob([data], { type: str(o.f?.mime, 80) }), f: { ...o.f, peaks: Array.isArray(o.f?.peaks) ? o.f.peaks.slice(0, 64).map((x) => num(x, 100)) : undefined } } : {}) });
     } catch { /* broken or forged: ignore it */ }
   }
 }

@@ -6,13 +6,13 @@ import { rid, bad, sha } from '../util.js';
 export const NOBLOCK = (u, me) => `not exists (select 1 from blocks bl where (bl.a = ${me} and bl.b = ${u}.id) or (bl.a = ${u}.id and bl.b = ${me}))`;
 export const VIS = (u, me) => `(${u}.id = ${me} or (not ${u}.banned and ${NOBLOCK(u, me)} and (not ${u}.private or exists (select 1 from follows fo where fo.a = ${me} and fo.b = ${u}.id and fo.status = 'ok'))))`;
 // verified is false, true (blue tick) or 'gold' (the owner and accounts the owner chose).
-export const CARD = (u) => `jsonb_build_object('id', ${u}.id, 'username', ${u}.username, 'name', ${u}.name, 'avatar', ${u}.avatar, 'verified', case when ${u}.gold then to_jsonb('gold'::text) else to_jsonb(${u}.verified) end, 'pro', ${u}.pro_until > (extract(epoch from now()) * 1000)::bigint, 'private', ${u}.private)`;
+export const CARD = (u) => `jsonb_build_object('id', ${u}.id, 'username', ${u}.username, 'name', ${u}.name, 'avatar', ${u}.avatar, 'verified', case when ${u}.gold then to_jsonb('gold'::text) else to_jsonb(${u}.verified) end, 'pro', ${u}.pro_until > (extract(epoch from now()) * 1000)::bigint, 'private', ${u}.private, 'deco', ${u}.deco)`;
 export const tick = (u) => (u.gold ? 'gold' : !!u.verified);
 export const isPro = (u) => Number(u.pro_until) > Date.now();
 export const REL = (u, me) => `(case when ${u}.id = ${me} then 'self' else coalesce((select case when status = 'ok' then 'following' else 'requested' end from follows where a = ${me} and b = ${u}.id), 'none') end)`;
 export const RING = (u, me) => `(select case when count(*) = 0 then 0 when ${u}.id <> ${me} and count(*) filter (where not exists (select 1 from story_views sv where sv.story_id = s.id and sv.user_id = ${me})) > 0 then 1 else 2 end from stories s where s.user_id = ${u}.id and s.expires > (extract(epoch from now()) * 1000)::bigint)`;
 
-export const card = (u) => u ? { id: u.id, username: u.username, name: u.name, avatar: u.avatar || null, verified: tick(u), pro: isPro(u), private: !!u.private } : { id: '', username: 'deleted', name: 'Deleted account', avatar: null, verified: false, private: false };
+export const card = (u) => u ? { id: u.id, username: u.username, name: u.name, avatar: u.avatar || null, verified: tick(u), pro: isPro(u), private: !!u.private, deco: u.deco || {} } : { id: '', username: 'deleted', name: 'Deleted account', avatar: null, verified: false, private: false };
 export const isBlocked = async (a, b) => !!(await one('select 1 from blocks where (a=$1 and b=$2) or (a=$2 and b=$1)', [a, b]));
 export const canSee = async (me, uid) => !!(await one(`select 1 from users u where u.id = $2 and ${VIS('u', '$1')}`, [me, uid]));
 
@@ -76,6 +76,13 @@ export function style(s) {
   if (FONTS.includes(s.font)) o.font = s.font; if (s.fx && FX.includes(s.fx)) o.fx = s.fx; if (s.move && MOVE.includes(s.move)) o.move = s.move;
   if (/^#[0-9a-f]{6}$/i.test(s.color)) o.color = s.color; if (['left', 'right'].includes(s.align)) o.align = s.align; if (/^g([1-9]|1[0-6])$/.test(s.bg)) o.bg = s.bg;
   if (Array.isArray(s.stickers)) { const l = s.stickers.slice(0, 12).filter((x) => typeof x?.e === 'string' && [...x.e].length <= 8 && /\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(x.e)).map((x) => ({ e: x.e, x: n01(x.x), y: n01(x.y), s: Math.min(4, Math.max(0.5, Number(x.s) || 1)) })); if (l.length) o.stickers = l; }
+  return o;
+}
+// What people show others: a frame around the picture, a style for the name, a colour for the profile, and a mood.
+export const FRAMES = ['gold', 'neon', 'fire', 'ice', 'rainbow', 'rose', 'forest', 'crown', 'pulse', 'dots', 'imigongo', 'galaxy', 'silver', 'snow'], NAMES = ['gold', 'neon', 'fire', 'ice', 'rainbow', 'glow', 'royal', 'mint', 'sunset', 'shine'], PAGES = ['ocean', 'violet', 'ember', 'forest', 'gold', 'rose', 'night', 'aurora'];
+export function deco(old, a) {
+  const o = { ...old }; for (const [k, l] of [['frame', FRAMES], ['name', NAMES], ['page', PAGES]]) if (k in a) { if (l.includes(a[k])) o[k] = a[k]; else delete o[k]; }
+  if ('mood' in a) { const e = String(a.mood?.e || ''), t = String(a.mood?.t || '').replace(/\s+/g, ' ').trim().slice(0, 40); if (e && [...e].length <= 8 && /\p{Extended_Pictographic}/u.test(e)) o.mood = { e, t }; else delete o.mood; }
   return o;
 }
 export const MUSIC = process.env.MUSIC_API || 'https://itunes.apple.com';

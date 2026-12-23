@@ -14,14 +14,15 @@ const TEXT = {
   reply: 'replied to your comment:',
   mention: 'mentioned you:',
   gmention: 'mentioned you in a group.',
+  remind: 'Reminder:',
   sreact: 'reacted to your story',
   gadd: 'added you to a group:',
   claim: 'answered your reward request:',
   ad: 'checked your promotion:',
 };
 
-const OWN = { tick: (n) => [n.text === 'gold' ? 'You have the golden tick.' : 'You have the blue tick.', 'Your account is also suggested to more people for 7 days.'], pro: (n) => ['Cench Pro is on.', n.text] };
-function Row({ n }) { const o = OWN[n.type]?.(n); return o ? <a class={cx('nrow', !n.read && 'new')} href={n.link}><span class="tag-ic">{n.type === 'tick' ? <Verified k={n.text === 'gold' ? 'gold' : true} /> : <I n="crown" s={22} />}</span><p class="nrow-t"><b>{o[0]}</b> {o[1]} <time class="muted">{timeAgo(n.at)}</time></p></a> : n.user ? <UserNote n={n} /> : <a class={cx('nrow', !n.read && 'new')} href={n.link || '#/rewards'}><span class="tag-ic"><I n="award" s={22} /></span><p class="nrow-t"><b>You unlocked an achievement:</b> {n.text} <time class="muted">{timeAgo(n.at)}</time></p></a>; }
+const OWN = { tick: (n) => [n.text === 'gold' ? 'You have the golden tick.' : 'You have the blue tick.', 'Your account is also suggested to more people for 7 days.'], pro: (n) => ['Cench Pro is on.', n.text], remind: (n) => ['Reminder.', n.text] };
+function Row({ n }) { const o = OWN[n.type]?.(n); return o ? <a class={cx('nrow', !n.read && 'new')} href={n.link}><span class="tag-ic">{n.type === 'tick' ? <Verified k={n.text === 'gold' ? 'gold' : true} /> : <I n={n.type === 'remind' ? 'bell' : 'crown'} s={22} />}</span><p class="nrow-t"><b>{o[0]}</b> {o[1]} <time class="muted">{timeAgo(n.at)}</time></p></a> : n.user ? <UserNote n={n} /> : <a class={cx('nrow', !n.read && 'new')} href={n.link || '#/rewards'}><span class="tag-ic"><I n="award" s={22} /></span><p class="nrow-t"><b>You unlocked an achievement:</b> {n.text} <time class="muted">{timeAgo(n.at)}</time></p></a>; }
 function UserNote({ n }) {
   const [state, setState] = useState(n.pending ? 'pending' : 'done');
   async function answer(accept) {

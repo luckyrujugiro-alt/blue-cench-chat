@@ -10,7 +10,10 @@ function note(f, at, len, vol = 0.12, type = 'sine', to = null) {
   o.connect(g).connect(c.destination); o.start(t); o.stop(t + len + 0.02);
   return o;
 }
-export const TONES = { chime: () => { note(784, 0, 0.35); note(1175, 0.09, 0.5); }, pop: () => note(420, 0, 0.12, 0.2, 'sine', 900), drop: () => { note(990, 0, 0.18, 0.12, 'triangle', 495); note(660, 0.12, 0.3, 0.1, 'triangle'); }, off: () => {} };
+export const TONES = { chime: () => { note(784, 0, 0.35); note(1175, 0.09, 0.5); }, pop: () => note(420, 0, 0.12, 0.2, 'sine', 900), drop: () => { note(990, 0, 0.18, 0.12, 'triangle', 495); note(660, 0.12, 0.3, 0.1, 'triangle'); }, bell: () => { note(1318, 0, 0.9, 0.09); note(2637, 0, 0.5, 0.04); }, marimba: () => { note(523, 0, 0.2, 0.16, 'triangle'); note(659, 0.1, 0.2, 0.16, 'triangle'); note(784, 0.2, 0.3, 0.16, 'triangle'); }, bubble: () => { note(300, 0, 0.1, 0.18, 'sine', 700); note(450, 0.11, 0.1, 0.18, 'sine', 1100); }, space: () => note(1400, 0, 0.55, 0.1, 'sine', 180), drum: () => { note(180, 0, 0.16, 0.3, 'sine', 60); note(180, 0.18, 0.16, 0.3, 'sine', 60); note(260, 0.36, 0.22, 0.3, 'sine', 80); }, off: () => {} };
+// A loud repeating alarm for the nearby call for help, and a whistle to be found by.
+export function siren(sec = 12) { const live = []; for (let i = 0; i < sec; i++) live.push(note(880, i, 0.45, 0.5, 'square', 1320), note(1320, i + 0.5, 0.45, 0.5, 'square', 880)); return () => live.forEach((o) => { try { o?.stop(); } catch {} }); }
+export function whistle() { for (const t of [0, 0.7, 1.4]) { note(2950, t, 0.5, 0.45, 'square', 3150); note(3000, t, 0.5, 0.3, 'sine', 3200); } }
 export function ringer(kind) { // incoming: a warm repeating figure. outgoing: the slow line tone.
   let on = true, live = [];
   const loop = () => {

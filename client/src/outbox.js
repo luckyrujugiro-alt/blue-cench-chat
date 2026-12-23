@@ -26,7 +26,7 @@ export async function flush() {
         x.state = 'sending';
         if (x.poster && !x.posterId) { x.posterId = (await uploadFile(x.poster, { w: x.w, h: x.h })).id; save(); }
         if (x.blob && !x.mediaId) { x.mediaId = (await uploadFile(x.blob, { kind: x.kind === 'voice' ? 'audio' : x.kind, w: x.w, h: x.h, dur: x.dur, name: x.name }, (p) => { x.progress = p; bus.emit('outbox'); })).id; save(); }
-        const m = await api.send({ convId: x.convId, kind: x.kind, text: x.text, replyTo: x.replyTo?.id, clientId: x.clientId, lat: x.lat, lng: x.lng, ref: x.ref, announce: x.announce, media: x.mediaId ? { id: x.mediaId, poster: x.posterId, dur: x.dur, peaks: x.peaks } : undefined });
+        const m = await api.send({ convId: x.convId, kind: x.kind, text: x.text, replyTo: x.replyTo?.id, clientId: x.clientId, lat: x.lat, lng: x.lng, ref: x.ref, announce: x.announce, fx: x.fx, once: x.once, card: x.card, media: x.mediaId ? { id: x.mediaId, poster: x.posterId, dur: x.dur, peaks: x.peaks } : undefined });
         list.splice(list.indexOf(x), 1);
         bus.emit('sent', m); save();
       } catch (e) {

@@ -1,10 +1,10 @@
 import { useState, useRef } from 'preact/hooks';
 import { I } from '../lib/icons.jsx';
 import { api, uploadImage, doLogout, forget, saveMe } from '../api.js';
-import { app, bus, useBus, useLoad, toast, openOverlay, openers, getThemePref, setThemePref, pref, setPref, FONTS, fontCss } from '../state.js';
+import { app, bus, useBus, useLoad, toast, openOverlay, openers, getThemePref, setThemePref, pref, setPref, open } from '../state.js';
 import { BGS } from './storyart.jsx';
 import { EmojiPicker } from './emoji.jsx';
-import { WALLS } from './group.jsx';
+import { hasLock } from './lock.jsx';
 import { cx, Img, Avatar, UserRow, Spinner, PageHead } from './common.jsx';
 import { Dialog, confirmBox } from './overlays.jsx';
 import { cropSquare } from '../lib/image.js';
@@ -132,9 +132,15 @@ function AlertsSection() {
       <div class="lbl">Tell me about</div>
       {[['likes', 'Likes'], ['comments', 'Comments and replies'], ['follows', 'New followers'], ['stories', 'Reactions to my stories'], ['groups', 'Being added or mentioned in groups']].map(([k, l]) => <label class="switch-row slim" key={k}><span>{l}</span><input type="checkbox" class="switch" checked={al[k]} onChange={(e) => { const v = { ...al, [k]: e.target.checked }; setAl(v); api.setPrefs({ alerts: v }).then((m) => { app.me = m; saveMe(); }, (x) => { toast(x.message, 'error'); setAl(al); }); }} /></label>)}
       <div class="lbl">Message sound</div>
-      <div class="seg-tabs">{[['chime', 'Chime'], ['pop', 'Pop'], ['drop', 'Drop'], ['off', 'Off']].map(([v, l]) => <button key={v} type="button" class={cx('tab', snd === v && 'on')} aria-pressed={snd === v} onClick={() => { setSnd(v); TONES[v](); api.setPrefs({ sound: v }).then((m) => { app.me = m; saveMe(); }, (x) => toast(x.message, 'error')); }}>{l}</button>)}</div>
+      <div class="st-g names">{[['chime', 'Chime'], ['pop', 'Pop'], ['drop', 'Drop'], ['bell', 'Bell'], ['marimba', 'Marimba'], ['bubble', 'Bubble'], ['space', 'Space'], ['drum', 'Drum'], ['off', 'Off']].map(([v, l]) => <button key={v} type="button" class={cx(snd === v && 'on')} aria-pressed={snd === v} onClick={() => { setSnd(v); TONES[v](); api.setPrefs({ sound: v }).then((m) => { app.me = m; saveMe(); }, (x) => toast(x.message, 'error')); }}>{l}</button>)}</div>
+      <Quiet />
     </Section>
   );
+}
+function Quiet() {
+  const [z, setZ] = useState(app.me.prefs.quiet || { on: false, from: 1320, to: 420 }), hm = (n) => String(Math.floor(n / 60)).padStart(2, '0') + ':' + String(n % 60).padStart(2, '0'), num = (s) => { const [a, b] = s.split(':').map(Number); return a * 60 + b; };
+  const save = (o) => { const v = { ...z, ...o, tz: -new Date().getTimezoneOffset() }; setZ(v); api.setPrefs({ quiet: v }).then((m) => { app.me = m; saveMe(); }, (x) => toast(x.message, 'error')); };
+  return <><label class="switch-row"><span>Quiet hours<small class="muted">No notifications for messages at this time. Calls still ring.</small></span><input type="checkbox" class="switch" checked={z.on} onChange={(e) => save({ on: e.target.checked })} /></label>{z.on && <div class="row qh"><input type="time" class="fld" aria-label="Quiet from" value={hm(z.from)} onChange={(e) => e.target.value && save({ from: num(e.target.value) })} /><span>to</span><input type="time" class="fld" aria-label="Quiet until" value={hm(z.to)} onChange={(e) => e.target.value && save({ to: num(e.target.value) })} /></div>}</>;
 }
 function TestSection() {
   const [r, setR] = useState(null);
@@ -167,12 +173,13 @@ function ThemeSection() {
 }
 
 function LookSection() {
-  const [, t] = useState(0), set = (k, v) => { setPref(k, v); t((x) => x + 1); }, f = pref('font', 'figtree');
-  const seg = (k, d, list) => <div class="seg-tabs" role="radiogroup">{list.map(([v, l]) => <button key={v} type="button" role="radio" aria-checked={pref(k, d) === v} class={cx('tab', pref(k, d) === v && 'on')} onClick={() => set(k, v)}>{l}</button>)}</div>;
-  return <Section title="Your look" note="Saved on this device."><div class="lbl">Font of the whole app</div><div class="font-r">{Object.entries(FONTS).map(([k, [l]]) => <button key={k} type="button" class={cx(f === k && 'on')} aria-pressed={f === k} style={{ fontFamily: fontCss(k) }} onClick={() => set('font', k)}>{l}</button>)}</div>
-    <div class="lbl">Chat wallpaper</div><div class="walls">{WALLS.map((w) => <button key={w} type="button" class={cx('wall', w, pref('wall', 'w10') === w && 'on')} aria-label={'Wallpaper ' + w.slice(1)} aria-pressed={pref('wall', 'w10') === w} onClick={() => set('wall', w)} />)}</div>
-    <div class="lbl">Snow and festive lights</div>{seg('festive', 'auto', [['auto', 'In December'], ['on', 'Always'], ['off', 'Never']])}<div class="lbl">Open Blue Cench on</div>{seg('start', matchMedia('(min-width:1100px)').matches ? 'chats' : 'home', [['chats', 'Chats'], ['home', 'Home']])}</Section>;
+  const [, t] = useState(0), set = (k, v) => { setPref(k, v); t((x) => x + 1); }; useBus('look', () => t((x) => x + 1));
+  const big = matchMedia('(min-width:1100px)').matches ? 'chats' : 'home';
+  return <Section title="Your look" note="Colours, message shapes, fonts, backgrounds, picture frames and more."><a class="btn primary" href="#/studio"><I n="palette" s={18} /> Open the Design studio</a>
+    <div class="lbl">Open Blue Cench on</div><div class="seg-tabs" role="radiogroup">{[['chats', 'Chats'], ['home', 'Home']].map(([v, l]) => <button key={v} type="button" role="radio" aria-checked={pref('start', big) === v} class={cx('tab', pref('start', big) === v && 'on')} onClick={() => set('start', v)}>{l}</button>)}</div>
+    <div class="lbl">App lock</div><button type="button" class="btn ghost" onClick={() => open('lockSetup')}><I n="lock" s={17} /> {hasLock() ? 'Change or turn off the lock' : 'Lock the app with a code'}</button></Section>;
 }
+async function myData() { try { const d = await api.myData(), a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(d, null, 2)], { type: 'application/json' })); a.download = 'my-blue-cench.json'; a.click(); } catch (e) { toast(e.message, 'error'); } }
 const FACES = ['😎', '🦁', '👑', '🐼', '🦊', '🐯', '🦍', '🚀', '⚽', '🎧', '🎮', '💎', '🔥', '🌹', '🐘', '🦅', '🤖', '👻', '🥷', '🧑🏾‍🚀', '🎨', '🍀', '🌙', '⚡'];
 openers.emojiFace = () => openOverlay(({ close }) => {
   const old = app.me.avatar?.startsWith('e:') ? app.me.avatar.split(':') : null, [e, setE] = useState(old ? old.slice(2).join(':') : '😎'), [bg, setBg] = useState(old ? old[1] : 'g9'), [more, setMore] = useState(false);
@@ -293,6 +300,8 @@ export function SettingsPage() {
       <Section title="Your account">
         <div class="row-btns">
           <a class="btn ghost" href="#/business">{app.me.kind === 'business' ? 'Your business page' : 'Create a business page'}</a>
+          <button type="button" class="btn ghost" onClick={myData}>Download my data</button>
+          <button type="button" class="btn ghost" onClick={() => open('keys')}>Keyboard shortcuts</button>
           <button type="button" class="btn ghost" onClick={doLogout}>Log out</button>
           <button type="button" class="btn ghost danger-t" onClick={() => openOverlay(({ close }) => <DeleteDialog close={close} />, { label: 'Delete your account' })}>Delete account</button>
         </div>

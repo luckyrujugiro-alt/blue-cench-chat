@@ -3,6 +3,7 @@ import { emit } from '../hub.js';
 import { AppError, bad, notFound, forbidden, rid, secret, clean, mentionsOf, likeEsc, limit } from '../util.js';
 import { CARD, VIS, RING, NOBLOCK, isBlocked, claimMedia, notify, push, away, audit } from './shared.js';
 import { giftFor } from './more.js';
+import { newCard, playCard } from './cards.js';
 
 const MAX_MEMBERS = 256;
 const RANK = { member: 0, moderator: 1, admin: 2, owner: 3 };
@@ -27,7 +28,7 @@ const canReach = async (from, to, pref) => {
 export { canReach };
 
 // ---------- how a message looks to one person ----------
-const MSG = `m.id, m.conv_id "convId", ${CARD('u')} "from", m.kind, m.text, m.data, m.at, m.edited, m.deleted, m.client_id "clientId",
+const MSG = `m.id, m.conv_id "convId", ${CARD('u')} "from", m.kind, m.text, m.data, m.at, m.edited, m.expires, m.deleted, m.client_id "clientId",
   case when m.reply_to is not null then (select jsonb_build_object('id', r.id, 'from', ru.username, 'kind', r.kind, 'text', case when r.deleted then '' else left(r.text, 120) end, 'deleted', r.deleted) from messages r left join users ru on ru.id = r.from_id where r.id = m.reply_to) end reply,
   coalesce((select jsonb_agg(jsonb_build_object('emoji', e, 'users', us) order by mn) from (select emoji e, jsonb_agg(user_id) us, min(at) mn from reactions where msg_id = m.id group by emoji) z), '[]') reactions,
   exists (select 1 from pins where msg_id = m.id) pinned`;
@@ -46,16 +47,17 @@ async function dress(me, rows) {
   return rows;
 }
 const oneMsg = async (me, id) => (await dress(me, await q(`select ${MSG} ${MFROM} where m.id = $1`, [id])))[0];
-export const previewOf = (m) => m.deleted ? 'Message deleted' : ({ image: 'Photo', video: 'Video', file: 'File: ' + (m.data?.name || ''), voice: 'Voice note', post: 'Shared a post', story: 'Replied to a story', note: 'Replied to a note', product: 'Shared a product', location: 'Location', sticker: 'Sticker ' + m.text, gift: 'Sent a gift', drop: 'Large file: ' + (m.data?.name || ''),
+export const previewOf = (m) => m.deleted ? 'Message deleted' : ({ image: m.data?.once ? 'View once photo' : 'Photo', video: m.data?.once ? 'View once video' : 'Video', file: 'File: ' + (m.data?.name || ''), voice: 'Voice note', post: 'Shared a post', story: 'Replied to a story', note: 'Replied to a note', product: 'Shared a product', location: 'Location', sticker: 'Sticker ' + m.text, gift: 'Sent a gift', card: { poll: 'Poll: ', list: 'List: ', event: 'Event: ', dice: 'Rolled ' + (m.data?.got || []).toString(), coin: m.data?.got ? 'Coin: heads' : 'Coin: tails', pick: 'Picked: ' + (m.data?.opts?.[m.data?.got] || ''), xo: 'Tic-tac-toe', four: 'Four in a row' }[m.data?.type] + (['poll', 'list', 'event'].includes(m.data?.type) ? m.text : ''), drop: 'Large file: ' + (m.data?.name || ''),
   call: m.data?.kind === 'video' ? 'Video call' : 'Voice call', system: sysText(m) }[m.kind] || m.text) + (['image', 'video', 'story'].includes(m.kind) && m.text ? ': ' + m.text : '');
 function sysText({ data: d }) {
   const w = (d.who || []).join(', ');
+  if (d.act === 'timer') return d.s ? `${d.by} turned on disappearing messages` : `${d.by} turned off disappearing messages`;
   return ({ create: `${d.by} created the group`, add: `${d.by} added ${w}`, remove: `${d.by} removed ${w}`, leave: `${d.by} left`, join: `${d.by} joined`, title: `${d.by} named the group "${d.title}"`, info: `${d.by} updated the group details`,
     photo: `${d.by} changed the group photo`, perms: `${d.by} changed the group permissions`, role: `${d.by} made ${w} ${d.role === 'member' ? 'a regular member' : 'an ' + d.role}`.replace('an moderator', 'a moderator').replace('an owner', 'the owner') })[d.act] || '';
 }
 export async function post(convId, fromId, kind, text, data = {}, { replyTo = null, clientId = null, silent = false } = {}) {
   const id = await tx(async (t) => {
-    const r = await t.one('insert into messages (conv_id, from_id, kind, text, data, reply_to, at, client_id) values ($1,$2,$3,$4,$5,$6,$7,$8) returning id', [convId, fromId, kind, text, JSON.stringify(data), replyTo, Date.now(), clientId]);
+    const r = await t.one(`insert into messages (conv_id, from_id, kind, text, data, reply_to, at, client_id, expires) values ($1,$2,$3,$4,$5,$6,$7,$8, case when $3 = 'system' then 0 else coalesce((select case when timer > 0 then $7::bigint + timer * 1000::bigint else 0 end from convs where id = $1), 0) end) returning id`, [convId, fromId, kind, text, JSON.stringify(data), replyTo, Date.now(), clientId]);
     await t.q('update convs set last_id = greatest(last_id, $2), last_at = $3 where id = $1', [convId, r.id, Date.now()]);
     await t.q('update members set hidden = false where conv_id = $1 and hidden', [convId]);
     if (fromId && kind !== 'system') await t.q('update members set last_read = $3, last_delivered = $3 where conv_id = $1 and user_id = $2', [convId, fromId, r.id]);
@@ -72,7 +74,9 @@ async function alertAway(convId, fromId, m, to) {
   const named = new Set(c.kind === 'group' && m.kind === 'text' ? (await q('select id from users where username = any($1::text[])', [mentionsOf(m.text)])).map((x) => x.id) : []);
   const mem = await q('select user_id, muted_until from members where conv_id = $1 and user_id <> $2', [convId, fromId || '']);
   for (const x of mem) if (named.has(x.user_id)) await notify(x.user_id, fromId, 'gmention', { text: c.title + ': ' + m.text.slice(0, 80), link: '#/messages/' + convId });
-  const list = away(mem.filter((x) => x.muted_until < Date.now() || named.has(x.user_id) || m.data?.ann).map((x) => x.user_id));
+  const quiet = (p) => { const z = p?.quiet; if (!z?.on) return false; const m = (Math.floor(Date.now() / 60000) + (z.tz | 0) + 14400) % 1440; return z.from <= z.to ? m >= z.from && m < z.to : m >= z.from || m < z.to; };
+  const sh = new Set((await q('select id, prefs from users where id = any($1::text[])', [mem.map((x) => x.user_id)])).filter((u) => quiet(u.prefs)).map((u) => u.id));
+  const list = away(mem.filter((x) => !sh.has(x.user_id)).filter((x) => x.muted_until < Date.now() || named.has(x.user_id) || m.data?.ann).map((x) => x.user_id));
   if (list.length && m.kind !== 'system' && m.kind !== 'call') await push(list, { title: c.kind === 'group' ? `${m.from.name} in ${c.title}` : m.from.name, body: previewOf(m).slice(0, 140), url: '/#/messages/' + convId, tag: convId });
 }
 const sys = (ctx, convId, act, d = {}) => post(convId, ctx.uid, 'system', '', { act, by: ctx.user.username, ...d }, { silent: true });
@@ -87,7 +91,7 @@ async function convView(ctx, id) {
   const members = ms.map((m) => ({ ...m.c, role: m.role, joined: m.at, read: m.c.id !== ctx.uid && (hideRead || m.prefs.receipts === false) ? 0 : m.last_read, delivered: m.last_delivered,
     ...(m.prefs.lastSeen === 'none' || mine.prefs.lastSeen === 'none' ? {} : { online: m.online_until > Date.now(), seen: m.last_seen }) }));
   const pins = await dress(ctx.uid, await q(`select ${MSG} from pins p join messages m on m.id = p.msg_id left join users u on u.id = m.from_id where p.conv_id = $1 and m.id > $2 and not m.deleted order by p.at desc limit 20`, [c.id, c.cleared]));
-  const v = { id: c.id, kind: c.kind, title: c.title, about: c.about, photo: c.photo, perms: c.perms, public: c.public, archived: c.archived, role: c.role, muted: c.muted_until > Date.now() ? c.muted_until : 0, pinned: c.pinned, look: c.look, members, pins, at: c.at,
+  const v = { id: c.id, kind: c.kind, title: c.title, about: c.about, photo: c.photo, perms: c.perms, public: c.public, timer: c.timer, archived: c.archived, role: c.role, muted: c.muted_until > Date.now() ? c.muted_until : 0, pinned: c.pinned, look: c.look, members, pins, at: c.at,
     call: (await one('select id, kind from calls where conv_id = $1 and ended_at = 0 order by at desc limit 1', [c.id])) };
   if (c.kind === 'dm') {
     const o = await one(`select ${CARD('u')} || jsonb_build_object('ring', case when ${VIS('u', '$1')} then ${RING('u', '$1')} else 0 end, 'banned', u.banned) c, not ${NOBLOCK('u', '$1')} blocked, exists (select 1 from blocks where a = $1 and b = u.id) mine from users u where u.id = $2`, [ctx.uid, c.other]);
@@ -192,6 +196,7 @@ export const methods = {
       if (!text) throw bad('Write something first.');
       data = { note: n.text };
     } else if (kind === 'sticker') { if (!text || [...text].length > 12) throw bad('Choose a sticker.'); }
+    else if (kind === 'card') { data = newCard(ctx.uid, a.card, c.kind === 'dm' ? c.other : null); text = data.q || ''; }
     else if (kind === 'gift') { text = clean(a.text, 200); data = { gift: await giftFor(ctx, c.kind === 'dm' ? c.other : null, String(a.gift)) }; }
     // A file of any size. Only its name is stored here; the file goes straight from one device to the other.
     else if (kind === 'drop') { const size = Math.floor(Number(a.size) || 0); if (!(size > 0 && size <= 2 ** 40)) throw bad('That file is empty or too big.'); text = ''; data = { name: clean(a.name, 160, true).replace(/[\\/:*?"<>|]/g, '_') || 'file', size, mime: clean(a.mime, 80, true) }; }
@@ -203,12 +208,14 @@ export const methods = {
     let replyTo = null;
     if (a.replyTo) replyTo = (await one('select id from messages where id = $1 and conv_id = $2', [Number(a.replyTo) || 0, c.id]))?.id || null;
     if (a.announce && c.kind === 'group' && kind === 'text') { if (RANK[c.role] < 2) throw forbidden('Only admins can send announcements.'); data.ann = true; }
+    if (kind === 'text' && ['confetti', 'hearts', 'fire', 'snow', 'stars', 'bubbles', 'shake', 'big', 'ink'].includes(a.fx)) data.fx = a.fx;
+    if (a.once && ['image', 'video'].includes(kind)) { if (c.kind !== 'dm') throw bad('View once works in chats with one person.'); data.once = true; text = ''; }
     if (kind === 'post') await q('update posts set shares = shares + 1 where id = $1', [a.ref]);
     return post(c.id, ctx.uid, kind, text, data, { replyTo, clientId });
   },
   async forward(ctx, a) {
     const { m } = await theMsg(ctx, a.id);
-    if (m.deleted || ['system', 'call', 'drop', 'gift'].includes(m.kind)) throw bad('That message cannot be forwarded.');
+    if (m.deleted || ['system', 'call', 'drop', 'gift', 'card'].includes(m.kind) || m.data?.once) throw bad('That message cannot be forwarded.');
     const to = [...new Set(Array.isArray(a.to) ? a.to.map(String) : [])].slice(0, 10);
     if (!to.length) throw bad('Choose who to send it to.');
     for (const convId of to) {
@@ -223,6 +230,46 @@ export const methods = {
       await post(c.id, ctx.uid, m.kind, m.text, data);
     }
     return { sent: to.length };
+  },
+  async cardAct(ctx, a) {
+    const { m, c } = await theMsg(ctx, a.id); await limit('card:' + ctx.uid, 120, 60000);
+    if (m.kind !== 'card' || m.deleted) throw notFound(); if (c.kind === 'dm' && (await isBlocked(ctx.uid, c.other || ''))) throw forbidden();
+    await tx(async (t) => { const r = await t.one('select data from messages where id = $1 for update', [m.id]); playCard(r.data, ctx.uid, ctx.user.name, a.v); await t.q('update messages set data = $2 where id = $1', [m.id, JSON.stringify(r.data)]); });
+    await update(m); return { ok: true };
+  },
+  // A photo for one look: the file is deleted the moment the other person opens it.
+  async openOnce(ctx, a) {
+    const { m } = await theMsg(ctx, a.id); if (!m.data?.once || !m.data.media) throw notFound('This was already opened.'); if (m.from_id === ctx.uid) throw bad('Only the other person can open this.');
+    const r = await one(`update messages set data = (data - 'media') || jsonb_build_object('opened', $2::bigint) where id = $1 and data ? 'media' returning id`, [m.id, Date.now()]); if (!r) throw notFound('This was already opened.');
+    await q('delete from media where id = any($1::text[])', [[m.data.media.id, m.data.media.poster].filter(Boolean)]); await update(m); return { ok: true };
+  },
+  async setTimer(ctx, a) {
+    const c = await member(ctx, a.id); if (!may(c, 'info')) throw forbidden('Only admins can change this.'); const s = [0, 60, 3600, 86400, 604800, 2592000].includes(a.seconds) || (process.env.NO_LIMITS === '1' && a.seconds === 2) ? a.seconds : 0;
+    await q('update convs set timer = $2 where id = $1', [c.id, s]); await sys(ctx, c.id, 'timer', { s }); await changed(c.id); return { ok: true };
+  },
+  // ---------- later: messages that send themselves, and reminders ----------
+  async later(ctx, a) {
+    const c = await member(ctx, a.convId), at = Math.floor(Number(a.at) || 0), text = clean(a.text, 4000); if (!(at > Date.now() - 5000 && at < Date.now() + 366 * 864e5)) throw bad('Choose a time in the future.');
+    if ((await one('select count(*)::int n from laters where user_id = $1', [ctx.uid])).n >= 100) throw bad('You can have up to 100 planned messages and reminders.');
+    let msg = null; if (a.msgId) { const { m } = await theMsg(ctx, a.msgId); msg = m.id; } else if (!text) throw bad('Write something first.');
+    const id = rid(); await q('insert into laters (id, user_id, conv_id, kind, text, msg_id, at, made) values ($1,$2,$3,$4,$5,$6,$7,$8)', [id, ctx.uid, c.id, msg ? 'remind' : 'send', msg ? '' : text, msg, at, Date.now()]); return { id };
+  },
+  async laters(ctx) { return { items: await q(`select l.id, l.conv_id "convId", l.kind, l.at, case when l.kind = 'send' then l.text else left(m.text, 120) end text, case when c.kind = 'group' then c.title else (select u.name from members x join users u on u.id = x.user_id where x.conv_id = c.id and x.user_id <> $1 limit 1) end title from laters l join convs c on c.id = l.conv_id left join messages m on m.id = l.msg_id where l.user_id = $1 order by l.at limit 100`, [ctx.uid]) }; },
+  async dropLater(ctx, a) { await q('delete from laters where id = $1 and user_id = $2', [String(a.id), ctx.uid]); return { ok: true }; },
+  // ---------- saved messages and a chat with yourself ----------
+  async star(ctx, a) { const { m } = await theMsg(ctx, a.id); if (a.on) await q('insert into starred values ($1,$2,$3) on conflict do nothing', [ctx.uid, m.id, Date.now()]); else await q('delete from starred where user_id = $1 and msg_id = $2', [ctx.uid, m.id]); return { ok: true }; },
+  async starred(ctx) { return { items: await dress(ctx.uid, await q(`select ${MSG}, case when c.kind = 'group' then c.title end chat from starred s join messages m on m.id = s.msg_id join members mm on mm.conv_id = m.conv_id and mm.user_id = $1 join convs c on c.id = m.conv_id left join users u on u.id = m.from_id where s.user_id = $1 and not m.deleted and m.id > mm.cleared order by s.at desc limit 200`, [ctx.uid])) }; },
+  async selfChat(ctx) {
+    const key = 'self:' + ctx.uid, ex = await one('select id from convs where dm_key = $1', [key]); if (ex) return ex; const id = rid(), t = Date.now();
+    await tx(async (d) => { const r = await d.one(`insert into convs (id, kind, title, about, dm_key, created_by, at, last_at) values ($1,'group','My notes','Only you can see this chat.',$2,$3,$4,$4) on conflict (dm_key) do nothing returning id`, [id, key, ctx.uid, t]); if (r) await d.q(`insert into members (conv_id, user_id, role, at) values ($1,$2,'owner',$3)`, [id, ctx.uid, t]); });
+    return one('select id from convs where dm_key = $1', [key]);
+  },
+  async chatStats(ctx, a) {
+    const c = await member(ctx, a.id), tz = Math.min(840, Math.max(-840, a.tz | 0)) * 60000, base = `from messages m where m.conv_id = $1 and m.id > $2 and not m.deleted and m.kind not in ('system','call')`;
+    const who = await q(`select ${CARD('u')} "user", count(*)::int n ${base.replace('from messages m', 'from messages m join users u on u.id = m.from_id')} group by u.id order by 2 desc limit 10`, [c.id, c.cleared]);
+    const kinds = await q(`select m.kind, count(*)::int n ${base} group by 1 order by 2 desc`, [c.id, c.cleared]), hours = Array(24).fill(0); for (const r of await q(`select ((m.at + $3) / 3600000 % 24)::int hr, count(*)::int n ${base} group by 1`, [c.id, c.cleared, tz])) hours[r.hr] = r.n;
+    const days = new Set((await q(`select distinct ((m.at + $3) / 86400000)::int d ${base}`, [c.id, c.cleared, tz])).map((r) => r.d)), today = Math.floor((Date.now() + tz) / 864e5); let streak = 0; for (let d = days.has(today) ? today : today - 1; days.has(d); d--) streak++;
+    const f = await one(`select min(m.at) at, count(*)::int n ${base}`, [c.id, c.cleared]); return { who, kinds, hours, streak, days: days.size, first: f.at, total: f.n };
   },
   async editMessage(ctx, a) {
     const m = await myMsg(ctx, a.id), text = clean(a.text, 4000);
@@ -270,6 +317,7 @@ export const methods = {
     const r = await q(`select ${MSG} ${MFROM} where m.conv_id = $1 and m.id > $2 and m.id < $3 and not m.deleted and m.kind = any($4::text[]) order by m.id desc limit 31`, [c.id, c.cleared, a.before || Number.MAX_SAFE_INTEGER, kinds]);
     return { items: r.slice(0, 30), next: r.length > 30 ? r[29].id : null };
   },
+  async messageOn(ctx, a) { const c = await member(ctx, a.convId); return { id: (await one('select id from messages where conv_id = $1 and id > $2 and at >= $3 and not deleted order by id limit 1', [c.id, c.cleared, Math.floor(Number(a.at) || 0)]))?.id || null }; },
   async searchMessages(ctx, a) {
     const c = await member(ctx, a.convId), t = clean(a.q, 80, true).toLowerCase();
     if (t.length < 2) return { items: [] };
@@ -427,5 +475,16 @@ export async function dropSignal(uid, m) {
     pairs.set(k, t + 60000); if (pairs.size > 5000) for (const [a, x] of pairs) if (x < t) pairs.delete(a);
   }
   emit(m.to, { t: 'drop', msg: id, uid, from: String(m.from).slice(0, 40), peer: String(m.peer || '').slice(0, 40), data: m.data });
+}
+// Runs every few seconds: sends what is planned, reminds, and removes messages whose time is over.
+export async function chatJobs() {
+  const t = Date.now();
+  for (const l of await q('delete from laters where id in (select id from laters where at <= $1 order by at limit 50) returning *', [t])) try {
+    const user = await one('select * from users where id = $1 and not banned', [l.user_id]); if (!user) continue; const ctx = { uid: user.id, user };
+    if (l.kind === 'send') await methods.send(ctx, { convId: l.conv_id, text: l.text, clientId: 'later-' + l.id });
+    else { const m = l.msg_id && (await oneMsg(user.id, l.msg_id)); await notify(user.id, null, 'remind', { text: m && !m.deleted ? previewOf(m).slice(0, 140) : 'Open the chat', link: '#/messages/' + l.conv_id }); await push(away([user.id]), { title: 'Reminder', body: m ? previewOf(m).slice(0, 140) : 'Blue Cench', url: '/#/messages/' + l.conv_id, tag: 'r' + l.id }); }
+  } catch (e) { if (!(e instanceof AppError)) throw e; await notify(l.user_id, null, 'remind', { text: 'A planned message was not sent: ' + e.message, link: '#/messages/' + l.conv_id }); }
+  const old = await q('delete from messages where id in (select id from messages where expires > 0 and expires <= $1 limit 200) returning id, conv_id, data', [t]);
+  for (const m of old) { if (m.data?.media) await q('delete from media where id = any($1::text[])', [[m.data.media.id, m.data.media.poster].filter(Boolean)]); emit(await memberIds(m.conv_id), { t: 'msghide', conv: m.conv_id, id: m.id }); }
 }
 export { AppError, audit };

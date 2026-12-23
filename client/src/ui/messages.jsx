@@ -3,7 +3,7 @@ import { I } from '../lib/icons.jsx';
 import { api, wsSend, kv } from '../api.js';
 import { app, bus, useBus, useLoad, openOverlay, openers, open, toast, go, openPost } from '../state.js';
 import { queue, pendingFor, retryItem, dropItem, outbox } from '../outbox.js';
-import { cx, Img, Mark, Avatar, StoryAvatar, Verified, Spinner, Empty, ErrorBox, useDebounced, copyText } from './common.jsx';
+import { cx, Img, Mark, Mood, nm, Avatar, StoryAvatar, Verified, Spinner, Empty, ErrorBox, useDebounced, copyText } from './common.jsx';
 import { Dialog, actionSheet, confirmBox } from './overlays.jsx';
 import { resizeImage } from '../lib/image.js';
 import { readVideo } from '../lib/video.js';
@@ -16,10 +16,13 @@ import { TypingPill } from './typing.jsx';
 import { GiftArt, GIFTS } from './gifts.jsx';
 import { DropCard, FileIcon, getDrop, sendDrop, sizeText } from './dropcard.jsx';
 import { SongChip } from './song.jsx';
+import { TickArt } from './tick.jsx';
 import { textStyle, BGS } from './storyart.jsx';
 import { CallRows } from './callui.jsx';
 import { FONTS, fontCss, pref } from '../state.js';
 import './group.jsx';
+import { CardBody, newCardSheet } from './cards.jsx';
+import { EFFECTS, sendLater, remindMe, exportChat, canSpeak, speak, bigText, sum, COMMANDS } from './tools.jsx';
 
 const err = (e) => toast(e.message, 'error');
 export const convName = (c) => (c.kind === 'group' ? c.title : c.user?.name || 'Deleted account');
@@ -61,6 +64,7 @@ openers.newMessage = () => openOverlay(({ close }) => {
   return (
     <Dialog title="New message" close={close} footer={sel.length > 0 && <button type="button" class="btn primary block" disabled={busy} onClick={start}>{sel.length === 1 ? 'Chat with ' + sel[0].name.split(' ')[0] : 'Start a group with ' + sel.length + ' people'}</button>}>
       <button type="button" class="sheet-i" onClick={() => { close(); open('dialPad'); }}><I n="hash" s={20} /><span>Use a Cench number</span></button>
+      <button type="button" class="sheet-i" onClick={() => { close(); api.selfChat().then((r) => go('#/messages/' + r.id), err); }}><I n="bookmark" s={20} /><span>My notes, a chat with yourself</span></button>
       <button type="button" class="sheet-i" onClick={() => { close(); open('newGroup'); }}><I n="users" s={20} /><span>New group with a name and photo</span></button>
       <div class="dlg-search"><I n="search" s={18} /><input type="search" placeholder="Search people" value={q} onInput={(e) => setQ(e.target.value)} aria-label="Search people" data-autofocus /></div>
       {sel.length > 0 && <div class="sel-r">{sel.map((u) => <button type="button" key={u.id} onClick={() => flip(u)} aria-label={'Remove ' + u.name}><Avatar user={u} size={44} /><i><I n="x" s={11} sw={3} /></i></button>)}</div>}
@@ -112,7 +116,7 @@ function ConvList({ C, N, active, start = '' }) {
         {items.map((c) => (
           <a key={c.id} class={cx('conv', active === c.id && 'on', c.unread > 0 && 'unread')} href={'#/messages/' + c.id} onContextMenu={(e) => { e.preventDefault(); convMenu(c); }}>
             <span class="pos"><Avatar user={convFace(c)} size={56} />{c.user?.online && <i class="on-dot" role="img" aria-label="Online" />}</span>
-            <span class="conv-t"><b>{convName(c)}{c.user?.verified && <Verified k={c.user?.verified} />}{c.user?.pro && <I n="crown" s={14} class="pro-n" />}</b><span class="conv-p">{typ[c.id] ? <em>typing...</em> : <>{c.mine && c.preview ? 'You: ' : c.by ? c.by + ': ' : ''}{plain(c.preview)}</>}</span></span>
+            <span class="conv-t"><b><span class={nm(c.user)}>{convName(c)}</span>{c.user?.verified && <Verified k={c.user?.verified} />}{c.user?.pro && <I n="crown" s={14} class="pro-n" />}<Mood u={c.user} /></b><span class="conv-p">{typ[c.id] ? <em>typing...</em> : <>{c.mine && c.preview ? 'You: ' : c.by ? c.by + ': ' : ''}{plain(c.preview)}</>}</span></span>
             <span class="conv-r"><time>{timeAgo(c.lastAt)}</time><span class="conv-i">{c.muted && <I n="mute" s={14} />}{c.pinned && <I n="tack" s={14} />}{c.unread > 0 && <i class={cx('num', c.muted && 'dim')} aria-label={c.unread + ' unread'}>{c.unread > 99 ? '99+' : c.unread}</i>}</span></span>
           </a>
         ))}
@@ -136,6 +140,8 @@ openers.viewMedia = ({ m, name }) => openOverlay(({ close }) => (
 // ---------- one message ----------
 function Body({ m, group }) {
   const d = m.data || {}, md = d.media, cap = m.text ? <span class="bub-t"><Rich text={m.text} fmt /></span> : null, ratio = md && md.w ? { aspectRatio: Math.min(1.9, Math.max(0.6, md.w / md.h)) } : undefined;
+  if (d.once) { const mine = m.from.id === app.me.id; return md && !mine && !m.temp ? <button type="button" class="once" onClick={() => openOnce(m)}><I n="eye" s={20} /><span><b>{m.kind === 'video' ? 'Video' : 'Photo'} for one look</b><small>Tap to open. Then it is gone.</small></span></button> : <span class="once off"><I n={d.opened ? 'slash' : 'eye'} s={20} /><span><b>{m.kind === 'video' ? 'Video' : 'Photo'} for one look</b><small>{d.opened ? 'Opened' : m.temp ? 'Sending' : 'Not opened yet'}</small></span></span>; }
+  if (m.kind === 'card') return m.temp || !d.type ? <span class="bub-t">Sending</span> : <CardBody d={d} me={app.me.id} name={(u) => (u === app.me.id ? 'You' : group?.find((x) => x.id === u)?.name || 'Someone')} act={(v) => api.cardAct({ id: m.id, v }).catch(err)} />;
   if (m.kind === 'image') return <>{<button type="button" class="bub-pic" style={ratio} onClick={() => openers.viewMedia({ m, name: m.from.name })} aria-label="Open photo"><img src={m.url || '/media/' + md.id} alt="Photo" loading="lazy" /></button>}{cap}</>;
   if (m.kind === 'video') return <>{<button type="button" class="bub-pic" style={ratio} onClick={() => openers.viewMedia({ m, name: m.from.name })} aria-label="Play video">{(m.url || md.poster) ? <img src={m.url || '/media/' + md.poster} alt="Video" loading="lazy" /> : <span class="img-ph" />}<span class="play"><I n="play" s={26} fill /></span>{md?.dur > 0 && <span class="len">{mmss(md.dur)}</span>}</button>}{cap}</>;
   if (m.kind === 'voice') return <VoicePlayer src={m.url || '/media/' + md.id} dur={d.dur} peaks={d.peaks} id={m.id} />;
@@ -148,28 +154,33 @@ function Body({ m, group }) {
   if (m.kind === 'story') { const s = m.story; return <><span class="bub-story">{s && !s.expired && s.media ? <Img id={s.media.poster || s.media.id} alt="" /> : s && !s.expired ? <span class={cx('bub-sbg', s.bg)}>{(s.text || '').slice(0, 30)}</span> : <span class="bub-sbg gone">Story expired</span>}<em>{m.from.id === app.me.id ? 'You replied to a story' : 'Replied to your story'}</em></span>{cap}</>; }
   if (m.kind === 'note') return <><span class="note-q">{d.note}<em>{m.from.id === app.me.id ? 'You replied to a note' : 'Replied to your note'}</em></span>{cap}</>;
   const only = [...m.text].length <= 8 && /^[\p{Extended_Pictographic}\p{Emoji_Modifier}\u200d\ufe0f\s]+$/u.test(m.text);
+  if (d.fx === 'ink') return <Ink><Rich text={m.text} fmt /></Ink>;
   return <span class={cx('bub-t', only && 'jumbo')}><Rich text={m.text} fmt /></span>;
 }
+function Ink({ children }) { const [on, setOn] = useState(false); return <span class={cx('bub-t ink', on && 'on')} role="button" tabIndex={0} aria-label={on ? undefined : 'Hidden message. Tap to read'} onClick={() => setOn(!on)} onKeyDown={(e) => e.key === 'Enter' && setOn(!on)}>{children}</span>; }
+// The picture is fetched first, then the server deletes it, then it is shown until the window closes.
+async function openOnce(m) { try { const r = await fetch('/media/' + m.data.media.id); if (!r.ok) throw new Error('This was already opened.'); const b = await r.blob(); await api.openOnce({ id: m.id }); const u = URL.createObjectURL(b); openOverlay(({ close }) => <div class="lb" onContextMenu={(e) => e.preventDefault()}><div class="lb-t"><span>For one look. It is gone when you close this.</span><button type="button" class="ibtn" onClick={() => close()} aria-label="Close"><I n="x" /></button></div>{m.kind === 'video' ? <video src={u} autoplay controls controlsList="nodownload" playsInline /> : <img src={u} alt="" draggable={false} />}</div>, { kind: 'full', label: 'For one look' }).promise.then(() => URL.revokeObjectURL(u)); } catch (e) { err(e); } }
 const RICH = new Set(['image', 'video', 'post', 'story']);
 const Face = ({ u }) => <a class="bub-face" href={'#/u/' + u.username} aria-label={u.username}><Avatar user={u} size={40} /></a>;
 function callLine(m) { const d = m.data, mine = m.from.id === app.me.id, v = d.kind === 'video' ? 'video call' : 'voice call'; if (d.status === 'ended') return { t: (d.kind === 'video' ? 'Video call' : 'Voice call') + ', ' + mmss(d.dur), miss: false }; return mine ? { t: { declined: 'Call declined', busy: 'Busy', cancelled: 'Call cancelled' }[d.status] || 'No answer', miss: false } : { t: 'Missed ' + v, miss: true }; }
 
-function Bubble({ m, c, first, last, tick, act, jump, hot }) {
+function Bubble({ m, c, first, last, tick, act, jump, hot, reply }) {
   const mine = m.from.id === app.me.id, group = c.kind === 'group', timer = useRef(0);
   const menu = () => act(m), rx = m.reactions || [];
-  const press = { onContextMenu: (e) => { if (e.target.closest('a')) return; e.preventDefault(); menu(); }, onTouchStart: () => { timer.current = setTimeout(menu, 480); }, onTouchEnd: () => clearTimeout(timer.current), onTouchMove: () => clearTimeout(timer.current) };
+  const heart = () => m.deleted || api.react({ id: m.id, emoji: rx.some((r) => r.emoji === '❤️' && r.users.includes(app.me.id)) ? '' : '❤️' }).catch(err), sw = useRef(null);
+  const press = { onDblClick: (e) => { if (!e.target.closest('button,a,input')) { getSelection()?.removeAllRanges(); heart(); } }, onContextMenu: (e) => { if (e.target.closest('a')) return; e.preventDefault(); menu(); }, onTouchStart: (e) => { timer.current = setTimeout(menu, 480); sw.current = { x: e.touches[0].clientX, y: e.touches[0].clientY, el: e.currentTarget }; }, onTouchEnd: () => { clearTimeout(timer.current); const s = sw.current; if (s) { s.el.style.transform = ''; if (s.d > 56) reply(m); } sw.current = null; }, onTouchMove: (e) => { clearTimeout(timer.current); const s = sw.current; if (!s) return; const dx = e.touches[0].clientX - s.x, dy = Math.abs(e.touches[0].clientY - s.y); if (!s.d && dy > 12) { sw.current = null; return; } if (dx > 14) { s.d = Math.min(80, dx); s.el.style.transform = `translateX(${s.d * 0.7}px)`; } } };
   if (m.deleted) return <div class={cx('bub', mine ? 'mine' : 'theirs')}>{!mine && <span class="bub-av" />}<div class="bub-in gone"><I n="slash" s={14} /> Message deleted</div></div>;
   return (
-    <div class={cx('bub', mine ? 'mine' : 'theirs', RICH.has(m.kind) && 'rich', m.kind === 'sticker' && 'bare', m.temp && 'temp', m.failed && 'fail', m.data?.ann && 'is-ann', first && 'first', last && 'last', hot && 'hot')} id={'m' + m.id}>
+    <div class={cx('bub', mine ? 'mine' : 'theirs', RICH.has(m.kind) && 'rich', m.kind === 'sticker' && 'bare', m.temp && 'temp', m.failed && 'fail', m.data?.ann && 'is-ann', m.kind === 'card' && 'is-card', m.data?.fx && 'fx-' + m.data.fx, first && 'first', last && 'last', hot && 'hot')} id={'m' + m.id}>
       {!mine && <span class="bub-av">{last && <Face u={m.from} />}</span>}
       <div class="bub-col">
         <div class="bub-in" {...(m.temp ? {} : press)}>
-          {group && !mine && first && <a class="bub-n" href={'#/u/' + m.from.username}>{m.from.name}</a>}
+          {group && !mine && first && <a class="bub-n" href={'#/u/' + m.from.username}><span class={nm(m.from)}>{m.from.name}</span><Mood u={m.from} /></a>}
           {m.data?.ann && <span class="bub-f ann-l"><I n="horn" s={13} /> Announcement</span>}
           {m.data?.fwd && <span class="bub-f"><I n="forward" s={13} /> Forwarded</span>}
-          {m.reply && <button type="button" class="bub-r" onClick={() => jump(m.reply.id)}><b>{m.reply.from === app.me.username ? 'You' : m.reply.from || 'Deleted account'}</b><span>{m.reply.deleted ? 'Message deleted' : plain(m.reply.text) || { image: 'Photo', video: 'Video', voice: 'Voice note', file: 'File', location: 'Location', post: 'Post', sticker: 'Sticker', gift: 'Gift', drop: 'Large file' }[m.reply.kind] || 'Message'}</span></button>}
-          <Body m={m} group={group} />
-          <span class="bub-x">{m.pinned && <I n="tack" s={11} />}{m.edited > 0 && 'edited '}{clock(m.at)}{mine && tick}</span>
+          {m.reply && <button type="button" class="bub-r" onClick={() => jump(m.reply.id)}><b>{m.reply.from === app.me.username ? 'You' : m.reply.from || 'Deleted account'}</b><span>{m.reply.deleted ? 'Message deleted' : plain(m.reply.text) || { image: 'Photo', video: 'Video', voice: 'Voice note', file: 'File', location: 'Location', post: 'Post', sticker: 'Sticker', gift: 'Gift', card: 'Card', drop: 'Large file' }[m.reply.kind] || 'Message'}</span></button>}
+          <Body m={m} group={c.members} />
+          <span class="bub-x">{m.pinned && <I n="tack" s={11} />}{m.expires > 0 && <I n="clock" s={11} />}{m.edited > 0 && 'edited '}{clock(m.at)}{mine && tick}</span>
         </div>
         {rx.length > 0 && <div class="rx">{rx.map((r) => <button key={r.emoji} type="button" class={cx(r.users.includes(app.me.id) && 'on')} onClick={() => api.react({ id: m.id, emoji: r.users.includes(app.me.id) ? '' : r.emoji }).catch(err)} aria-label={r.emoji + ' ' + r.users.length} title={r.users.map((u) => c.members.find((x) => x.id === u)?.name || 'Someone').join(', ')}>{r.emoji}{r.users.length > 1 && <b>{r.users.length}</b>}</button>)}</div>}
         {m.failed && <div class="bub-e">{m.failed} <button type="button" class="lnk-btn" onClick={() => retryItem(m.clientId)}>Try again</button> <button type="button" class="lnk-btn quiet" onClick={() => dropItem(m.clientId)}>Delete</button></div>}
@@ -179,7 +190,7 @@ function Bubble({ m, c, first, last, tick, act, jump, hot }) {
     </div>
   );
 }
-const Tick = ({ s }) => <span class={cx('tick', s === 'read' && 'read')} role="img" aria-label={{ wait: 'Waiting to send', sent: 'Sent', got: 'Delivered', read: 'Read' }[s]}>{s === 'wait' ? <I n="clock" s={12} /> : <svg viewBox="0 0 20 12" width="16" height="10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M1 6.500l3.500 3.500L11.500 2" />{s !== 'sent' && <path d="M8.500 9l1 1L17.500 2" />}</svg>}</span>;
+const Tick = TickArt;
 
 // ---------- what you can do with a message ----------
 function messageMenu(m, c, { reply, edit }) {
@@ -195,10 +206,14 @@ function messageMenu(m, c, { reply, edit }) {
         {more ? <EmojiPicker onPick={(e) => react(e, close)} /> : <>
           {!blocked && it('Reply', 'reply', () => reply(m))}
           {m.text && m.kind !== 'sticker' && it('Copy text', 'copy', () => copyText(plain(m.text), 'Copied'))}
-          {!['gift', 'drop'].includes(m.kind) && it('Forward', 'forward', () => open('forward', m))}
+          {it('Save message', 'star', () => api.star({ id: m.id, on: true }).then(() => toast('Saved. Find it under More, Kept for you'), err))}
+          {it('Remind me', 'bell', () => remindMe(m))}
+          {m.text && m.data?.fx !== 'ink' && m.kind !== 'sticker' && it('Show very big', 'expand', () => bigText(plain(m.text)))}
+          {m.text && m.data?.fx !== 'ink' && m.kind !== 'sticker' && canSpeak() && it('Read aloud', 'speaker', () => speak(m.text))}
+          {!['gift', 'drop', 'card'].includes(m.kind) && !m.data?.once && it('Forward', 'forward', () => open('forward', m))}
           {mine && ['text', 'image', 'video'].includes(m.kind) && Date.now() - m.at < 864e5 && it('Edit', 'edit', () => edit(m))}
           {(c.kind === 'dm' || c.can.pin) && it(m.pinned ? 'Unpin' : 'Pin', 'tack', () => api.pinMessage({ id: m.id, on: !m.pinned }).catch(err))}
-          {m.data?.media && it('Save to this device', 'download', () => { const a = document.createElement('a'); a.href = '/media/' + m.data.media.id + '?download'; a.download = ''; a.click(); })}
+          {m.data?.media && !m.data.once && it('Save to this device', 'download', () => { const a = document.createElement('a'); a.href = '/media/' + m.data.media.id + '?download'; a.download = ''; a.click(); })}
           {mine && c.kind === 'group' && it('Seen by', 'eye', () => seenBy(m, c))}
           {!mine && it('Report', 'flag', () => open('report', { kind: 'message', id: m.id, what: 'message' }), true)}
           {it('Delete', 'trash', () => actionSheet([
@@ -236,6 +251,7 @@ function Composer({ c, replyTo, clearReply, editing, clearEdit, jumpEnd }) {
   const insert = (s, e = s) => { const el = ta.current, a = el.selectionStart ?? text.length, b = el.selectionEnd ?? a, sel = text.slice(a, b), wrapIt = s !== e || /^[*_~`]+$/.test(s); const mid = wrapIt ? s + sel + e : s; setText(text.slice(0, a) + mid + text.slice(b)); requestAnimationFrame(() => { el.focus(); const p = wrapIt && !sel ? a + s.length : a + mid.length; el.setSelectionRange(p, p); }); };
   async function submit(e) {
     e?.preventDefault(); const t = text.trim(); if (!t) return;
+    if (!editing && t[0] === '/' && command(t)) return;
     if (editing) { try { await api.editMessage({ id: editing.id, text: t }); clearEdit(); setText(''); } catch (er) { err(er); } return; }
     setText(''); setEmo(false); typed.current = 0; put({ kind: 'text', text: t });
   }
@@ -246,22 +262,31 @@ function Composer({ c, replyTo, clearReply, editing, clearEdit, jumpEnd }) {
     if (e.key === 'Enter' && members.length && at && !members.some((u) => u.username === at)) { e.preventDefault(); return mention(members[0]); }
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !matchMedia('(pointer: coarse)').matches) { e.preventDefault(); submit(); }
     if (e.key === 'Escape') { if (emo) setEmo(false); else if (editing) { clearEdit(); setText(''); } else if (replyTo) clearReply(); }
+    if (e.key === 'ArrowUp' && !text && !editing) { const l = c.last?.(); if (l) { e.preventDefault(); c.edit(l); } }
     if (e.ctrlKey || e.metaKey) { const k = { b: '*', i: '_', u: '__' }[e.key.toLowerCase()]; if (k) { e.preventDefault(); insert(k, k); } }
   };
   async function files(list) {
     const fs = [...list].slice(0, 10); if (!fs.length) return;
-    setBusy(true);
+    setBusy(true); const one = once.current; once.current = false; if (one && fs.some((f) => !/^(image\/(?!svg|gif)|video\/(mp4|webm|quicktime))/.test(f.type))) { setBusy(false); return toast('Only photos and videos can be sent for one look.', 'error'); }
     const cap = 1048576 * (app.me.pro ? 200 : 50), vcap = 1048576 * (app.me.pro ? 320 : 80);
     for (const f of fs) try {
       // Too big for the server: it goes straight from this device to theirs.
       if (f.size > (/^video\//.test(f.type) ? vcap : /^image\/(?!svg|gif)/.test(f.type) ? 1e9 : cap) || (f.type === 'image/gif' && f.size > 15e6)) { await sendDrop(c, f, replyTo); clearReply(); jumpEnd(); continue; }
       if (f.type === 'image/gif') { const u = await createImageBitmap(f); put({ kind: 'image', blob: f, w: u.width, h: u.height }); }
-      else if (/^image\/(?!svg)/.test(f.type)) { const r = await resizeImage(f, 1600, 0.84); put({ kind: 'image', blob: r.blob, w: r.w, h: r.h }); }
-      else if (/^video\/(mp4|webm|quicktime)/.test(f.type)) { const v = await readVideo(f).catch(() => null); if (v) put({ kind: 'video', blob: f, w: v.w, h: v.h, dur: v.dur, poster: v.poster }); else put({ kind: 'file', blob: f, name: f.name }); }
+      else if (/^image\/(?!svg)/.test(f.type)) { const r = await resizeImage(f, 1600, 0.84); put({ kind: 'image', blob: r.blob, w: r.w, h: r.h, once: one || undefined }); }
+      else if (/^video\/(mp4|webm|quicktime)/.test(f.type)) { const v = await readVideo(f).catch(() => null); if (v) put({ kind: 'video', blob: f, w: v.w, h: v.h, dur: v.dur, poster: v.poster, once: one || undefined }); else if (one) throw new Error('This video cannot be sent for one look. Try another one.'); else put({ kind: 'file', blob: f, name: f.name }); }
       else put({ kind: 'file', blob: f, name: f.name });
     } catch (e) { err(e); }
     setBusy(false);
   }
+  const card = (x) => put({ kind: 'card', card: x, text: x.q || '' }), draw = () => open('sketch', (f) => files([f]));
+  function command(t) {
+    const [, k, rest] = /^\/(\w+)\s*([\s\S]*)$/.exec(t) || []; if (!Object.hasOwn(COMMANDS, k || '')) return false; setText('');
+    if (['poll', 'list', 'event'].includes(k)) newCardSheet(k, card); else if (k === 'dice') card({ type: 'dice', n: 2, s: 6 }); else if (['coin', 'xo', 'four'].includes(k)) card({ type: k }); else if (k === 'pick') { const o = rest.split(/,| or /).map((x) => x.trim()).filter(Boolean); if (o.length > 1) card({ type: 'pick', opts: o }); else newCardSheet('pick', card); } else if (k === 'draw') draw(); else if (k === 'later') { if (rest) sendLater(c.id, rest); else toast('Write the message after /later', 'error'); } else if (k === 'note') api.selfChat().then((r) => (rest ? api.send({ convId: r.id, text: rest }).then(() => toast('Written in My notes')) : go('#/messages/' + r.id))).catch(err); else put({ kind: 'text', text: (rest ? rest + ' ' : '') + COMMANDS[k] });
+    return true;
+  }
+  const how = () => { const t = text.trim(); if (!t) return; openOverlay(({ close }) => <Dialog title="How to send it" close={close}><button type="button" class="sheet-i" onClick={() => { close(); sendLater(c.id, t, () => { setText(''); try { localStorage.removeItem(key); } catch {} }); }}><I n="clock" s={20} /><span>Send later</span></button><div class="lbl">With an effect</div><div class="togs fxs">{Object.entries(EFFECTS).map(([k, [l, e]]) => <button key={k} type="button" class="tog" onClick={() => { close(); setText(''); put({ kind: 'text', text: t, fx: k }); bus.emit('mfx', k); }}><span>{e}</span><b>{l}</b></button>)}</div></Dialog>, { label: 'How to send it' }); };
+  const once = useRef(false), oneLook = () => { once.current = true; pick('image/*,video/*'); };
   const camera = () => open('camera', { done: async (s) => { if (s.file) return files([s.file]); if (s.kind === 'image') { const r = await resizeImage(s.blob, 1600, 0.86); put({ kind: 'image', blob: r.blob, w: r.w, h: r.h }); } else put({ kind: 'video', blob: s.blob, w: s.w, h: s.h, dur: s.dur, poster: s.poster }); } });
   const pick = (accept) => { file.current.accept = accept; file.current.click(); }, gift = () => open('gifts', { dm: c.kind === 'dm', send: (g) => api.send({ convId: c.id, ...g }).then((m) => { bus.emit('sent', m); jumpEnd(); bus.emit('gift', { k: g.gift, name: 'You' }); }, err) });
   const place = () => { if (!navigator.geolocation || !window.isSecureContext) return toast(mediaProblem(null, 'location'), 'error'); toast('Finding your location'); navigator.geolocation.getCurrentPosition(async (p) => { if (await confirmBox({ title: 'Share your location?', text: 'Everyone in this chat will see where you are now. It does not update.', ok: 'Share' })) put({ kind: 'location', lat: p.coords.latitude, lng: p.coords.longitude }); }, () => toast('Your location is not available. Allow location for this site and try again.', 'error'), { timeout: 15000 }); };
@@ -269,14 +294,21 @@ function Composer({ c, replyTo, clearReply, editing, clearEdit, jumpEnd }) {
     { label: 'Photo or video', icon: 'image', onClick: () => pick('image/*,video/*') },
     { label: 'Camera', icon: 'camera', onClick: camera },
     { label: 'File of any size', icon: 'file', onClick: () => pick('') },
+    c.kind === 'dm' && { label: 'Photo or video for one look', icon: 'eye', onClick: oneLook },
+    { label: 'Poll, list, event or game', icon: 'chart', onClick: () => open('together', { send: card }) },
+    { label: 'Drawing', icon: 'edit', onClick: draw },
+    { label: 'Quick answers', icon: 'bolt', onClick: () => open('quick', (t) => { setText(t); ta.current?.focus(); }) },
     { label: 'Gift', icon: 'gift', onClick: gift },
     { label: 'Location', icon: 'pin', onClick: place }], 'Send');
+  const calc = editing ? null : sum(text);
   if (rec) return <div class="t-form"><Recorder onClose={() => setRec(false)} onSend={(v) => put({ kind: 'voice', blob: v.blob, dur: v.dur, peaks: v.peaks })} /></div>;
   return (
     <div class="t-comp" ref={wrap}>
       {emo && <div class="emo-pop"><EmojiPicker onPick={(e) => insert(e)} onSticker={editing ? undefined : (e) => { setEmo(false); put({ kind: 'sticker', text: e }); }} />
         <div class="fmt">{[['*', 'Bold', <b>B</b>], ['_', 'Italic', <i>I</i>], ['__', 'Underline', <u>U</u>], ['~', 'Strikethrough', <s>S</s>], ['`', 'Monospace', <code>M</code>]].map(([k, l, x]) => <button key={k} type="button" aria-label={l} title={l} onClick={() => insert(k, k)}>{x}</button>)}</div></div>}
       {members.length > 0 && <div class="ats" role="listbox">{members.map((u) => <button key={u.id} type="button" role="option" class="urow-main pick" onClick={() => mention(u)}><Avatar user={u} size={30} /><b>{u.username}</b><span class="muted">{u.name}</span></button>)}</div>}
+      {!editing && /^\/\w*$/.test(text) && <div class="ats cmds" role="listbox">{Object.entries(COMMANDS).filter(([k]) => k.startsWith(text.slice(1))).map(([k, l]) => <button key={k} type="button" role="option" class="urow-main pick" onClick={() => { if (['later', 'pick', 'note'].includes(k)) { setText('/' + k + ' '); ta.current?.focus(); } else command('/' + k); }}><b>/{k}</b><span class="muted">{l}</span></button>)}</div>}
+      {calc && <button type="button" class="calc" onClick={() => { setText(text + ' ' + calc); ta.current?.focus(); }}>= <b>{calc}</b></button>}
       {(replyTo || editing) && <div class="t-quote"><I n={editing ? 'edit' : 'reply'} s={16} /><span><b>{editing ? 'Edit message' : 'Reply to ' + (replyTo.from.id === app.me.id ? 'yourself' : replyTo.from.name)}</b>{plain((editing || replyTo).text) || 'Message'}</span><button type="button" class="ibtn sm" aria-label="Cancel" onClick={() => { if (editing) { clearEdit(); setText(''); } else clearReply(); }}><I n="x" s={16} /></button></div>}
       <form class="t-form" onSubmit={submit}>
         <button type="button" class="ibtn" onClick={() => setEmo(!emo)} aria-expanded={emo} aria-label="Emoji and text style"><I n="smile" /></button>
@@ -284,6 +316,7 @@ function Composer({ c, replyTo, clearReply, editing, clearEdit, jumpEnd }) {
         <input ref={file} type="file" multiple hidden onChange={(e) => { files(e.target.files); e.target.value = ''; }} />
         {!editing && <button type="button" class="ibtn" disabled={busy} onClick={attach} aria-label="Attach"><I n="clip" s={21} /></button>}
         {!editing && !text && <><button type="button" class="ibtn wide-o" disabled={busy} onClick={() => pick('image/*,video/*')} aria-label="Photo or video"><I n="image" s={21} /></button><button type="button" class="ibtn" onClick={camera} aria-label="Camera"><I n="camera" s={21} /></button><button type="button" class="ibtn wide-o" onClick={gift} aria-label="Send a gift"><I n="gift" s={21} /></button></>}
+        {text.trim() && !editing && <button type="button" class="ibtn" onClick={how} aria-label="Effects and send later"><I n="clock" s={20} /></button>}
         {text.trim() ? <button type="submit" class="ibtn send" aria-label={editing ? 'Save' : 'Send'}><I n={editing ? 'check' : 'send'} s={20} /></button> : <button type="button" class="ibtn send" onClick={() => setRec(true)} aria-label="Record a voice note"><I n="mic" /></button>}
       </form>
     </div>
@@ -292,7 +325,7 @@ function Composer({ c, replyTo, clearReply, editing, clearEdit, jumpEnd }) {
 
 // ---------- one conversation ----------
 const asTemp = (x) => ({ id: x.clientId, clientId: x.clientId, convId: x.convId, from: app.me, kind: x.kind, text: x.text || '', at: x.at, temp: true, failed: x.state === 'failed' && x.error, reactions: [], edited: 0,
-  url: x.url || (x.blob && (x.url = URL.createObjectURL(x.kind === 'video' ? x.poster : x.blob))), progress: x.progress, reply: x.replyTo && { id: x.replyTo.id, from: x.replyTo.from.username, text: x.replyTo.text, kind: x.replyTo.kind }, data: { media: x.blob ? { w: x.w, h: x.h, dur: x.dur } : undefined, dur: x.dur, peaks: x.peaks, name: x.name, size: x.blob?.size, lat: x.lat, lng: x.lng } });
+  url: x.url || (x.blob && (x.url = URL.createObjectURL(x.kind === 'video' ? x.poster : x.blob))), progress: x.progress, reply: x.replyTo && { id: x.replyTo.id, from: x.replyTo.from.username, text: x.replyTo.text, kind: x.replyTo.kind }, data: { media: x.blob ? { w: x.w, h: x.h, dur: x.dur } : undefined, fx: x.fx, once: x.once, dur: x.dur, peaks: x.peaks, name: x.name, size: x.blob?.size, lat: x.lat, lng: x.lng } });
 function seenLine(c, online) { const o = c.members.find((m) => m.id !== app.me.id); if (!o || !online) return ''; return o.online ? 'Online' : o.seen ? 'Last seen ' + (Date.now() - o.seen < 6e4 ? 'just now' : dayLabel(o.seen) === 'Today' ? 'today at ' + clock(o.seen) : timeAgo(o.seen) + (/^\d/.test(timeAgo(o.seen)) ? ' ago' : '')) : ''; }
 
 function Thread({ id }) {
@@ -315,6 +348,7 @@ function Thread({ id }) {
     return () => { on = false; };
   }, [id]);
   useEffect(read, [msgs.length, newer]);
+  useEffect(() => { if (ready && app.jumpTo) { const j = app.jumpTo; app.jumpTo = null; jump(j); } }, [ready]);
   useEffect(() => { const f = () => read(); document.addEventListener('visibilitychange', f); return () => document.removeEventListener('visibilitychange', f); }, []);
   useBus('outbox', () => tick((n) => n + 1)); useBus('online', () => tick((n) => n + 1));
   useBus('sent', (m) => m.convId === id && !ref.current.newer && merge([m]));
@@ -324,7 +358,7 @@ function Thread({ id }) {
   });
   useBus('evt', async (e) => {
     if (e.conv !== id && e.t !== 'presence' && e.t !== 'call') return;
-    if (e.t === 'msg') { if (e.msg.kind === 'gift' && e.msg.from.id !== app.me.id) bus.emit('gift', { k: e.msg.data.gift, name: e.msg.from.name }); setTyp((t) => ({ ...t, [e.msg.from.id]: 0 })); if (!ref.current.newer) merge([e.msg.fetch ? await api.message({ id: e.msg.id }).catch(() => e.msg) : e.msg]); }
+    if (e.t === 'msg') { if (e.msg.data?.fx && e.msg.from.id !== app.me.id && document.visibilityState === 'visible') bus.emit('mfx', e.msg.data.fx); if (e.msg.kind === 'gift' && e.msg.from.id !== app.me.id) bus.emit('gift', { k: e.msg.data.gift, name: e.msg.from.name }); setTyp((t) => ({ ...t, [e.msg.from.id]: 0 })); if (!ref.current.newer) merge([e.msg.fetch ? await api.message({ id: e.msg.id }).catch(() => e.msg) : e.msg]); }
     else if (e.t === 'msgup') setMsgs((o) => { const r = o.map((m) => (m.id === e.msg.id ? { ...e.msg, post: m.post, story: m.story } : m)); save(r); return r; });
     else if (e.t === 'msghide') setMsgs((o) => { const r = o.filter((m) => m.id !== e.id); save(r); return r; });
     else if (e.t === 'conv') { loadConv().then(() => e.reload && latest()).catch((er) => { if (er.code === 'not_found') { toast('You are no longer in this group.'); go('#/messages'); } }); }
@@ -361,7 +395,7 @@ function Thread({ id }) {
       <header class="t-head">
         <a class="ibtn back" href="#/messages" aria-label="Back to messages"><I n="left" /></a>
         {group ? <button type="button" class="av-btn" onClick={() => open('groupInfo', c)} aria-label="Group details"><Avatar user={convFace(c)} size={56} /></button> : <StoryAvatar user={c.user} size={56} ring={c.user.ring} />}
-        <button type="button" class="t-who" onClick={() => (group ? open('groupInfo', c) : c.user.id && go('#/u/' + c.user.username))}><b>{convName(c)}{c.user?.verified && <Verified k={c.user?.verified} />}{c.user?.pro && <I n="crown" s={15} class="pro-n" />}</b><span class={cx('muted small', typing.length && 'typing', status === 'Online' && 'live')} aria-live="polite">{status}</span></button>
+        <button type="button" class="t-who" onClick={() => (group ? open('groupInfo', c) : c.user.id && go('#/u/' + c.user.username))}><b><span class={nm(c.user)}>{convName(c)}</span>{c.user?.verified && <Verified k={c.user?.verified} />}{c.user?.pro && <I n="crown" s={15} class="pro-n" />}<Mood u={c.user} />{c.timer > 0 && <I n="clock" s={15} class="tmr" />}</b><span class={cx('muted small', typing.length && 'typing', status === 'Online' && 'live')} aria-live="polite">{status}</span></button>
         {mayCall && <><button type="button" class="ibtn" onClick={() => open('callConv', { conv: c, kind: 'audio' })} aria-label="Voice call"><I n="phone" s={20} /></button><button type="button" class="ibtn" onClick={() => open('callConv', { conv: c, kind: 'video' })} aria-label="Video call"><I n="video" /></button></>}
         <button type="button" class="ibtn wide-o" onClick={() => setFind(true)} aria-label="Search in this chat"><I n="search" s={20} /></button>
         <button type="button" class="ibtn" aria-label="Chat options" onClick={() => actionSheet([
@@ -369,6 +403,10 @@ function Thread({ id }) {
           { label: 'Search in chat', icon: 'search', onClick: () => setFind(true) },
           { label: 'Photos, videos and files', icon: 'images', onClick: () => open('shared', c) },
           { label: 'Wallpaper and colours', icon: 'palette', onClick: () => open('chatLook', c) },
+          (!group || c.can.info) && { label: 'Disappearing messages' + (c.timer ? ', on' : ''), icon: 'clock', onClick: () => actionSheet([[0, 'Off'], [60, 'After 1 minute'], [3600, 'After 1 hour'], [86400, 'After 1 day'], [604800, 'After 1 week'], [2592000, 'After 30 days']].map(([s, l]) => ({ label: l, icon: c.timer === s ? 'check' : undefined, onClick: () => api.setTimer({ id, seconds: s }).catch(err) })), 'New messages disappear for everyone') },
+          { label: 'Go to a date', icon: 'search', onClick: () => goDate(c, jump) },
+          { label: 'This chat in numbers', icon: 'chart', onClick: () => open('chatStats', c) },
+          { label: 'Save the chat as a text file', icon: 'download', onClick: () => exportChat(c, convName(c)) },
           { label: 'Mute, pin, archive or delete', icon: 'sliders', onClick: () => convMenu(c) }], convName(c))}><I n="more" /></button>
       </header>
       {c.call && <button type="button" class="t-call" onClick={async () => { const k = (await api.activeCalls()).items.find((x) => x.id === c.call.id); open('joinCall', k || { id: c.call.id, kind: c.call.kind, convKind: c.kind, title: c.title, parties: [] }); }}><I n={c.call.kind === 'video' ? 'video' : 'phone'} s={16} /> A call is in progress. Tap to join.</button>}
@@ -382,17 +420,18 @@ function Thread({ id }) {
           const head = d !== day && <div class="t-day" key={'d' + d + m.id}><span>{(day = d)}</span></div>;
           if (m.kind === 'system') return <>{head}<p class="t-sys" key={m.id}>{sysLine(m.data)}</p></>;
           if (m.kind === 'call' && !m.deleted) { const l = callLine(m); return <>{head}<div class={cx('t-callrow', l.miss && 'miss')} key={m.id}><I n={m.data.kind === 'video' ? 'video' : 'phone'} s={16} />{l.t}<time>{clock(m.at)}</time>{mayCall && !c.call && <button type="button" class="lnk-btn" onClick={() => open('callConv', { conv: c, kind: m.data.kind })}>Call again</button>}</div></>; }
-          return <>{head}<Bubble key={m.clientId || m.id} m={m} c={c} first={!same(p, m)} last={!same(m, n)} hot={hot === m.id} jump={jump} tick={<Tick s={m.temp ? 'wait' : m.id <= seen ? 'read' : m.id <= got ? 'got' : 'sent'} />} act={(x) => messageMenu(x, c, { reply: (r) => { setEdit(null); setReply(r); }, edit: (r) => { setReply(null); setEdit(r); } })} /></>;
+          return <>{head}<Bubble key={m.clientId || m.id} m={m} c={c} first={!same(p, m)} last={!same(m, n)} hot={hot === m.id} jump={jump} reply={(r) => { setEdit(null); setReply(r); }} tick={<Tick s={m.temp ? 'wait' : m.id <= seen ? 'read' : m.id <= got ? 'got' : 'sent'} />} act={(x) => messageMenu(x, c, { reply: (r) => { setEdit(null); setReply(r); }, edit: (r) => { setReply(null); setEdit(r); } })} /></>;
         })}
         {typing.length > 0 && <TypingPill users={typing} />}
       </div></div>
       {(away || newer) && <button type="button" class="t-down" onClick={() => { stick.current = true; if (newer) latest().catch(err); else sc.current.scrollTo({ top: sc.current.scrollHeight, behavior: 'smooth' }); }} aria-label="Go to the newest message"><I n="down" s={20} /></button>}
       {group && !c.can.send ? <p class="t-blocked muted">Only admins can send messages in this group.</p> : !group && c.blocked ? <p class="t-blocked muted">{c.iBlocked ? <>You blocked this account. <button type="button" class="lnk-btn" onClick={() => api.unblock({ userId: c.user.id }).then(loadConv, err)}>Unblock</button></> : 'You cannot message this account.'}</p>
-        : <Composer key={id} c={c} replyTo={replyTo} clearReply={() => setReply(null)} editing={editing} clearEdit={() => setEdit(null)} jumpEnd={() => { stick.current = true; }} />}
+        : <Composer key={id} c={{ ...c, last: () => msgs.findLast((m) => m.from.id === app.me.id && m.kind === 'text' && !m.deleted && Date.now() - m.at < 864e5), edit: setEdit }} replyTo={replyTo} clearReply={() => setReply(null)} editing={editing} clearEdit={() => setEdit(null)} jumpEnd={() => { stick.current = true; }} />}
     </section>
   );
 }
-function sysLine(d) { const me = app.me.username, n = (u) => (u === me ? 'you' : u), By = d.by === me ? 'You' : d.by, w = (d.who || []).map(n).join(', '); return { create: By + ' created the group', add: `${By} added ${w}`, remove: `${By} removed ${w}`, leave: By + ' left', join: By + ' joined with the invite link', title: `${By} named the group \u201c${d.title}\u201d`, info: By + ' updated the group details', photo: By + ' changed the group photo', perms: By + ' changed the group permissions', role: `${By} made ${w} ${{ member: 'a regular member', moderator: 'a moderator', admin: 'an admin', owner: 'the owner' }[d.role]}` }[d.act] || ''; }
+function goDate(c, jump) { openOverlay(({ close }) => <Dialog title="Go to a date" close={close}><form class="form" onSubmit={async (e) => { e.preventDefault(); const t = new Date(e.target.elements.d.value + 'T00:00').getTime(); try { const r = await api.messageOn({ convId: c.id, at: t }); close(); if (r.id) jump(r.id); else toast('No messages on or after that day.'); } catch (x) { err(x); } }}><label class="lbl" for="gd">Day</label><input id="gd" name="d" class="fld" type="date" required max={new Date().toISOString().slice(0, 10)} /><button type="submit" class="btn primary">Go</button></form></Dialog>, { label: 'Go to a date' }); }
+function sysLine(d) { const me = app.me.username, n = (u) => (u === me ? 'you' : u), By = d.by === me ? 'You' : d.by, w = (d.who || []).map(n).join(', '); return { create: By + ' created the group', timer: d.s ? `${By} turned on disappearing messages: ${{ 60: '1 minute', 3600: '1 hour', 86400: '1 day', 604800: '1 week', 2592000: '30 days' }[d.s] || d.s + ' seconds'}` : By + ' turned off disappearing messages', add: `${By} added ${w}`, remove: `${By} removed ${w}`, leave: By + ' left', join: By + ' joined with the invite link', title: `${By} named the group \u201c${d.title}\u201d`, info: By + ' updated the group details', photo: By + ' changed the group photo', perms: By + ' changed the group permissions', role: `${By} made ${w} ${{ member: 'a regular member', moderator: 'a moderator', admin: 'an admin', owner: 'the owner' }[d.role]}` }[d.act] || ''; }
 function Find({ id, close, jump }) {
   const [q, setQ] = useState(''), dq = useDebounced(q.trim(), 250), R = useLoad(() => (dq.length > 1 ? api.searchMessages({ convId: id, q: dq }).then((r) => r.items) : Promise.resolve(null)), [dq]);
   return (

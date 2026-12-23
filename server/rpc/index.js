@@ -34,6 +34,7 @@ const general = {
     else if (a.kind === 'group') { await chat.member(ctx, id); preview = (await one('select title x from convs where id = $1', [id])).x; }
     // The reporter chooses to share this one message. Nothing else from the chat is shown to moderators.
     else if (a.kind === 'message') { const m = await chat.methods.message(ctx, { id }); preview = '@' + m.from.username + ': ' + chat.previewOf(m).slice(0, 300); }
+    else if (a.kind === 'idea') { preview = clean(a.text, 600); if (preview.length < 4) throw bad('Write your idea first.'); emit((await q(`select id from users where role = 'founder'`)).map((u) => u.id), { t: 'newuser' }); }
     else throw bad('Unknown report type.');
     if (preview == null) throw notFound();
     await q('insert into reports (id, by_id, kind, target, reason, preview, at) values ($1,$2,$3,$4,$5,$6,$7)', [rid(), ctx.uid, a.kind, id, clean(a.reason, 300, true) || 'Not specified', preview, Date.now()]);
@@ -51,6 +52,7 @@ const admin = {
       (select count(*)::int from posts) as "posts", (select count(*)::int from convs where kind = 'group') as "groups", (select count(*)::int from messages where kind not in ('system','call')) as "messages", (select count(*)::int from stories) as "stories",
       (select count(*)::int from calls) as "calls", (select count(*)::int from calls where answered_at > 0) as "answered", (select coalesce(sum(size), 0)::bigint from media) as "storage", pg_database_size(current_database()) as "dbsize"`, [t - DAY, t, day, t - 7 * DAY, t - 30 * DAY]);
     const per = async (table, col, w = '') => { const r = await q(`select ((${col} - $1) / 86400000)::int d, count(*)::int n from ${table} where ${col} >= $1 ${w} group by 1`, [day - 29 * DAY]); const a = Array(30).fill(0); for (const x of r) if (a[x.d] !== undefined) a[x.d] = x.n; return a; };
+    s.mine = (await one(`select count(*)::int n from follows f join users u on u.id = f.a where f.b = $1 and f.status = 'ok' and not u.banned`, [ctx.uid])).n;
     return { stats: s, from: day - 29 * DAY, series: { users: await per('users', 'created_at'), messages: await per('messages', 'at', `and kind not in ('system','call')`), posts: await per('posts', 'at') },
       health: { uptime: Math.round(process.uptime()), memory: process.memoryUsage().rss, connections: connections(), database: dbKind, redis: redisOn, mail: mailOn(), turn: calls.iceServers('x').relay } };
   },

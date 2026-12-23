@@ -4,10 +4,14 @@ import { api, doLogout, saveMe } from '../api.js';
 import { app, bus, useBus, nav, go, closePost, overlays, openers, open, toast, getThemePref, setThemePref, routeKey } from '../state.js';
 import { cx, Avatar, Mark, Word, Verified, GradientDefs } from './common.jsx';
 import { Rail, askOnce } from './dash.jsx';
-import { Ribbons, Festive } from './fx.jsx';
+import { Scene, Festive } from './fx.jsx';
 import { GiftShow } from './gifts.jsx';
 import { StoriesBar, StoriesPage } from './storybar.jsx';
 import { ProPage, ProCard } from './pro.jsx';
+import { Studio } from './studio.jsx';
+import { KeptPage, FxShow } from './tools.jsx';
+import './cards.jsx';
+import { hasLock, lockNow } from './lock.jsx';
 import './camera.jsx';
 import './song.jsx';
 import { BusinessPage, ShopPage, ProductPage } from './business.jsx';
@@ -56,6 +60,11 @@ function moreMenu() {
   const light = document.documentElement.dataset.theme === 'light';
   actionSheet([
     { label: 'Create a post, story or group', icon: 'plus-square', onClick: () => createMenu() },
+    { label: 'Design studio', icon: 'palette', onClick: () => go('#/studio') },
+    { label: 'Kept for you', icon: 'star', onClick: () => go('#/kept') },
+    { label: 'My notes', icon: 'edit', onClick: () => api.selfChat().then((r) => go('#/messages/' + r.id), (e) => toast(e.message, 'error')) },
+    { label: 'Send an idea', icon: 'spark', onClick: () => open('idea') },
+    hasLock() && { label: 'Lock now', icon: 'lock', onClick: lockNow },
     { label: 'Cench Pro', icon: 'crown', onClick: () => go('#/pro') },
     { label: 'Invite people', icon: 'link', onClick: () => open('invite') },
     { label: 'Nearby, offline chat', icon: 'bt', onClick: () => go('#/nearby') },
@@ -174,7 +183,7 @@ export function Shell() {
   const mineProfile = name === 'profile' && under.username === me.username;
   const homeTap = (e) => { if (onHome && !modal) { e.preventDefault(); bus.emit('home-tap'); } };
   useEffect(() => { askOnce(); }, []);
-  const wide = ['stats', 'rewards', 'shop', 'business', 'product', 'help', 'stories', 'pro'].includes(name) || name === 'profile' || name === 'explore' || name === 'tag' || name === 'saved' || name === 'settings' || name === 'admin';
+  const wide = ['stats', 'rewards', 'shop', 'business', 'product', 'help', 'stories', 'pro', 'studio', 'kept'].includes(name) || name === 'profile' || name === 'explore' || name === 'tag' || name === 'saved' || name === 'settings' || name === 'admin';
 
   let page = null;
   if (under) {
@@ -188,6 +197,8 @@ export function Shell() {
     else if (name === 'admin') page = <AdminPage key="admin" />;
     else if (name === 'stories') page = <StoriesPage key="stories" />;
     else if (name === 'pro') page = <ProPage key="pro" />;
+    else if (name === 'kept') page = <KeptPage key="kept" />;
+    else if (name === 'studio') page = <Studio key="studio" />;
     else if (name === 'stats') page = <StatsPage key="stats" />;
     else if (name === 'rewards') page = <RewardsPage key="rewards" />;
     else if (name === 'shop') page = <ShopPage key="shop" />;
@@ -201,7 +212,7 @@ export function Shell() {
   }
   return (
     <div class={cx('shell', modal && 'is-modal', ((name === 'messages' && under.id) || (name === 'nearby' && app.nbOpen)) && 'in-chat')}>
-      <GradientDefs /><Ribbons /><Festive /><GiftShow />
+      <GradientDefs /><Scene /><Festive /><GiftShow /><FxShow />
       <nav class="side" aria-label="Main">
         <a class="brand-c" href="#/" onClick={homeTap} aria-label="Blue Cench home"><Mark size={58} glow /><span class="brand-t"><b>Cench <Verified k={true} /></b><small>Connect Beyond The Internet</small></span></a>
         <div class="side-n">

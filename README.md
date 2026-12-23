@@ -18,9 +18,20 @@ Messages, groups, voice notes, voice and video calls, photos, videos, stories an
 
 The Windows and Linux apps contain the whole server. Other people on your Wi-Fi can use it from their phones and computers while the app is open.
 
+## New in version 4.1
+
+- **The Bluetooth logo is back.**
+- **Founder badge and follower goal:** the owner has a badge on the profile and a goal bar on the dashboard. The goal can be chosen; the follower count is always the real one.
+- **Design studio** (More, Design studio): 14 ready-made looks, 16 colours or your own, 16 backgrounds, 12 message shapes, 19 wallpapers, picture shapes, 14 picture frames, 10 name styles, 8 profile colours, sizes, corners, buttons and movement. A look can be shared as a short code.
+- **Together in a chat:** polls, shared lists, events, tic-tac-toe, four in a row, dice, coin and "pick for us". They also work in Nearby, with no server. Type `/` in a message to see the commands.
+- **Sending:** effects, hidden words, drawings, quick answers, sums (`12*4=`), send later, and photos or videos for one look. The server deletes such a photo when it is opened. A person can still photograph the screen.
+- **Keeping:** saved messages, reminders, a chat with yourself, disappearing messages, numbers about a chat, a text copy of a chat.
+- **Safety:** an app lock with a code (it does not encrypt the device), quiet hours, and a download of your own data.
+- **Offline tools:** a call for help that sounds an alarm on Blue Cench devices in reach and is passed on by them, a whistle, an SOS light and big words. It does not call the police or an ambulance.
+
 ## New in version 4
 
-- **New look:** a neon chat dashboard, stories strip, crown logo, 15 fonts, 16 chat wallpapers, your own photo behind a chat, snow and festive lights in December.
+- **New look:** a neon chat dashboard, stories strip, 15 fonts, 16 chat wallpapers, your own photo behind a chat, snow and festive lights in December.
 - **Sign up in steps:** name, username, birthday (private, at least 13 years old), password, and how the person found the app.
 - **Ticks:** the founder has the golden tick and gives blue and golden ticks. Reaching 100 genuine followers switches the blue tick on by itself. Ticks are never sold. A new tick also shows the account to more people for 7 days.
 - **Cench numbers:** every account has a 9 digit number. Call or message anyone on the same Blue Cench with it. It is not a phone number.

@@ -1,4 +1,5 @@
-**Version 4:** new neon look, sign-up in steps, golden and blue ticks, Cench numbers, camera, gifts, songs, moving stories, many fonts and wallpapers, and files of any size sent straight between devices. Your accounts and chats from version 3 stay.
+**Version 4.1:** the Bluetooth logo is back. New Design studio with over 100 choices. Polls, lists, events, games, drawings, message effects, planned messages, photos for one look, disappearing messages, an app lock, and a call for help that works with no internet. Your accounts and chats from version 3 and 4 stay.
+
 
 **Windows:** download `BlueCenchChat-Setup.exe` and open it. If Windows says the publisher is unknown, choose More info, then Run anyway. Allow private networks.
 

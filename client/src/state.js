@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'preact/hooks';
+import { DEF, valid, shadeOf, between } from './lib/look.js';
 
 export const app = { me: null, online: false, firstRun: false, mail: false, pushKey: '', badges: { notifs: 0, requests: 0, messages: 0 } };
 
@@ -31,7 +32,7 @@ export function getThemePref() {
   try { return localStorage.getItem(THEME_KEY) || 'dark'; } catch { return 'dark'; }
 }
 export function applyTheme(pref = getThemePref()) {
-  const light = pref === 'light' || (pref === 'system' && window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches);
+  const hr = new Date().getHours(), light = pref === 'light' || (pref === 'clock' && hr >= 7 && hr < 19) || (pref === 'system' && window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches);
   document.documentElement.dataset.theme = light ? 'light' : 'dark';
   const m = document.querySelector('meta[name=theme-color]');
   if (m) m.setAttribute('content', light ? '#f2f6fc' : '#02040d');
@@ -49,7 +50,12 @@ export const FONTS = { figtree: ['Standard', '"Figtree"'], algerian: ['Algerian'
 export const fontCss = (k) => (FONTS[k] || FONTS.figtree)[1] + ',system-ui,-apple-system,"Segoe UI",sans-serif';
 export const pref = (k, d = '') => { try { return localStorage.getItem('bc.' + k) ?? d; } catch { return d; } };
 export const setPref = (k, v) => { try { localStorage.setItem('bc.' + k, v); } catch {} applyLook(); bus.emit('look'); };
-export function applyLook() { const f = pref('font', 'figtree'), r = document.documentElement; if (f === 'figtree') r.style.removeProperty('--font'); else r.style.setProperty('--font', fontCss(f)); r.dataset.font = f; }
+export const lookNow = () => Object.fromEntries(Object.keys(DEF).map((k) => { const v = pref(k, DEF[k]); return [k, valid(k, v) ? v : DEF[k]]; }));
+export function setLook(o) { for (const k in DEF) { const v = o[k] ?? DEF[k]; try { v === DEF[k] ? localStorage.removeItem('bc.' + k) : localStorage.setItem('bc.' + k, v); } catch {} } applyLook(); bus.emit('look'); }
+export function applyLook() {
+  const L = lookNow(), d = document.documentElement; for (const k of ['bub', 'face', 'rad', 'size', 'space', 'btn', 'move', 'scene']) { if (L[k] === DEF[k]) delete d.dataset[k]; else d.dataset[k] = L[k]; }
+  if (L.shade === DEF.shade) { delete d.dataset.shade; for (const v of ['--k', '--k1', '--k2']) d.style.removeProperty(v); } else { const [a, b] = shadeOf(L.shade); d.dataset.shade = 'own'; d.style.setProperty('--k', a); d.style.setProperty('--k1', between(a, b)); d.style.setProperty('--k2', b); }
+  const f = L.font, r = d; if (f === 'figtree') r.style.removeProperty('--font'); else r.style.setProperty('--font', fontCss(f)); r.dataset.font = f; }
 
 // ---------- routing (hash based) ----------
 export function parseRoute(h = location.hash) {
@@ -59,7 +65,7 @@ export function parseRoute(h = location.hash) {
   if (a === 'explore') return { name: 'explore' };
   if (a === 'messages') return { name: 'messages', id: b || null };
   if (a === 'groups') return { name: 'messages', id: null, only: 'group' };
-  if (['calls', 'stats', 'rewards', 'shop', 'business', 'help', 'nearby', 'stories', 'pro'].includes(a)) return { name: a };
+  if (['calls', 'stats', 'rewards', 'shop', 'business', 'help', 'nearby', 'stories', 'pro', 'studio', 'kept'].includes(a)) return { name: a };
   if (['join', 'verify', 'reset', 'product'].includes(a) && b) return { name: a, id: b };
   if (a === 'notifications') return { name: 'notifications' };
   if (a === 'saved') return { name: 'saved' };

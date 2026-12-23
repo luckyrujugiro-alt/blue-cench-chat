@@ -29,13 +29,21 @@ try:
         return f
     def group():
         A.click('[aria-label="New nearby group"]'); A.fill('#ng-n', 'Market team'); A.click('.pickc'); A.click('text=Create'); A.wait_for_selector('.t-who:has-text("Market team")'); send(A, 'Bring the bags'); A.set_input_files('.t-form input[type=file]', '/tmp/ph.jpg'); B.click('[aria-label="Back to nearby"]'); B.click('.conv:has-text("Market team")'); B.wait_for_selector('.bub-n:has-text("Keza")'); B.wait_for_selector('.bub-pic img'); shot(B, 'b-group')
+    def games():
+        A.click('.conv:has-text("Eric")'); B.click('[aria-label="Back to nearby"]'); B.click('.conv:has-text("Keza")'); att = lambda pg, t: (pg.click('.t-form [aria-label="Attach"], [aria-label="Attach"]'), pg.click('.sheet-i:has-text("Poll, list")'), pg.click(f'.tog:has-text("{t}")'))
+        att(A, 'Tic-tac-toe'); B.wait_for_selector('.brd.xo')
+        for pg, i in ((A, 1), (B, 4), (A, 2), (B, 5), (A, 3)): pg.wait_for_selector('text=Your turn'); pg.click(f'.brd.xo button:nth-child({i})')
+        B.wait_for_selector('text=Keza wins'); A.wait_for_selector('text=You win'); att(B, 'Poll'); B.fill('#cd-q', 'Go now?'); B.fill('[aria-label="Answer 1"]', 'Yes'); B.fill('[aria-label="Answer 2"]', 'No'); B.click('.dlg button:text-is("Send")'); A.click('.crd-o:has-text("Yes")'); B.wait_for_selector('.crd-o:has-text("Yes") em:text-is("1")'); att(A, 'Dice'); A.click('.dlg button:text-is("Roll")'); B.wait_for_selector('.die'); a, c = (pg.locator('.dices').last.inner_html() for pg in (A, B)); assert a == c; shot(B, 'b-games')
+    def sos():
+        A.click('[aria-label="Offline tools"]'); shot(A, 'b-tools'); A.click('text=Call for help nearby'); A.click('.dlg-act >> text=Call for help'); B.wait_for_selector('.sos-d:has-text("Keza calls for help")', timeout=20000); shot(B, 'b-sos'); B.click('.sos-d >> text=Open the room'); B.wait_for_selector('.is-sos:has-text("I need help")'); B.click('[aria-label="Back to nearby"]'); B.click('.conv:has-text("Keza")')
+        A.click('[aria-label="Offline tools"]'); A.fill('[aria-label="Words to show very big"], [aria-label="Big text"]', 'TAXI'); A.click('text=Show >> nth=-1'); A.wait_for_selector('.bigt'); A.click('.bigt'); A.keyboard.press('Escape'); A.wait_for_timeout(300); B.click('[aria-label="Back to nearby"]'); B.click('.tabbar >> text=Settings'); B.click('.st-look:has-text("Rainy")'); assert B.evaluate("document.documentElement.dataset.scene") == 'rain'; assert B.evaluate('document.documentElement.scrollWidth <= innerWidth'); shot(B, 'b-studio'); B.click('.tabbar >> text=Nearby'); B.click('.conv:has-text("Keza")')
     def code():
         A.click('.conv:has-text("Eric")'); A.click('[aria-label="Chat options"]'); A.click('text=Safety code'); x = A.inner_text('.nb-code'); A.keyboard.press('Escape'); B.click('[aria-label="Back to nearby"]'); B.click('.conv:has-text("Keza")'); B.click('[aria-label="Chat options"]'); B.click('text=Safety code'); assert B.inner_text('.nb-code') == x; B.click('.dlg-h [aria-label=Close]')
     def restart():
         B.reload(); A.wait_for_selector('.t-who:has-text("Out of range")'); send(A, 'Written while apart'); B.wait_for_selector('.conv:has-text("Keza")'); B.click('.conv:has-text("Keza")'); B.wait_for_selector('.bub:has-text("Written while apart")', timeout=15000); assert B.locator('.bub:has-text("Are you at the market")').count() == 1
         for pg in (A, B): assert pg.evaluate('document.documentElement.scrollWidth <= innerWidth')
         B.click('[aria-label="Back to nearby"]'); shot(B, 'b-list'); B.click('.tabbar >> text=Online'); shot(B, 'b-online')
-    for n, f in (('find each other and agree', meet), ('messages both ways, read ticks', chat), ('photo, file, voice note', media), ('reaction', react), ('voice call without a server', call('Voice')), ('video call without a server', call('Video')), ('encrypted group with a photo', group), ('safety codes match', code), ('restart, and a message written while apart', restart)):
+    for n, f in (('find each other and agree', meet), ('messages both ways, read ticks', chat), ('photo, file, voice note', media), ('reaction', react), ('voice call without a server', call('Voice')), ('video call without a server', call('Video')), ('encrypted group with a photo', group), ('games, polls and dice with no server', games), ('call for help, big text, studio offline', sos), ('safety codes match', code), ('restart, and a message written while apart', restart)):
         if not only or n in only: step(n, f)
     finish()
 finally: br.terminate()

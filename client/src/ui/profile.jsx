@@ -2,7 +2,7 @@ import { useState } from 'preact/hooks';
 import { I } from '../lib/icons.jsx';
 import { api } from '../api.js';
 import { app, bus, useBus, useLoad, useInfinite, open, go, toast } from '../state.js';
-import { cx, Img, Avatar, Verified, Spinner, Empty, ErrorBox, FollowButton, copyText } from './common.jsx';
+import { cx, Img, nm, Mood, Avatar, Verified, Spinner, Empty, ErrorBox, FollowButton, copyText } from './common.jsx';
 import { actionSheet, confirmBox } from './overlays.jsx';
 import { PostGrid } from './explore.jsx';
 import { ProductGrid, Contact } from './business.jsx';
@@ -62,7 +62,7 @@ function ProfileBody({ u, reload }) {
   const showStories = () => open('stories', { userId: u.id });
   return (
     <div class="prof">
-      <div class={cx('cover', !u.cover && 'none')}>{u.cover && <Img id={u.cover} alt="" />}{self && <a class="ibtn cover-b" href="#/settings" aria-label="Change cover photo"><I n="camera" s={18} /></a>}</div>
+      <div class={cx('cover', !u.cover && 'none', u.deco?.page && 'pg-c pc-' + u.deco.page)}>{u.cover && <Img id={u.cover} alt="" />}{self && <a class="ibtn cover-b" href="#/settings" aria-label="Change cover photo"><I n="camera" s={18} /></a>}</div>
       <header class="prof-h">
         <div class="prof-av">
           {u.ring > 0 ? (
@@ -74,11 +74,12 @@ function ProfileBody({ u, reload }) {
         </div>
         <div class="prof-main">
           <div class="prof-row">
-            <h1 class="prof-un">{u.name}{u.verified && <Verified k={u.verified} />}{u.pro && <I n="crown" s={18} class="pro-n" />}<small>@{u.username}</small></h1>
+            <h1 class="prof-un"><span class={nm(u)}>{u.name}</span>{u.verified && <Verified k={u.verified} />}{u.pro && <I n="crown" s={18} class="pro-n" />}{u.founder && <span class="fndr"><I n="star" s={13} fill /> Founder</span>}<small>@{u.username}</small></h1>
             <div class="prof-btns">
               {self ? (
                 <>
                   <a class="btn ghost" href="#/settings">Edit profile</a>
+                  <a class="btn ghost" href="#/studio">Design</a>
                   <a class="btn ghost" href="#/stats">Statistics</a>
                 </>
               ) : u.blocked ? (
@@ -100,6 +101,7 @@ function ProfileBody({ u, reload }) {
             <li>{u.visible ? <button type="button" onClick={() => open('following', u)}><b>{count(u.following)}</b> following</button> : <span><b>{count(u.following)}</b> following</span>}</li>
           </ul>
           <div class="prof-bio">
+            {u.deco?.mood && <span class="mood-t">{u.deco.mood.e} {u.deco.mood.t}</span>}
             {u.biz && <span class="chip">{u.biz.category || 'Business'}</span>}
             {u.followedBy && !self && <span class="chip">Follows you</span>}
             {u.mutual && u.mutual.length > 0 && <p class="muted small">Followed by {u.mutual.map((m, i) => <>{i > 0 && ', '}<a class="uname" href={'#/u/' + m.username}>{m.username}</a></>)}{u.mutualCount > u.mutual.length && ' and ' + (u.mutualCount - u.mutual.length) + ' more'}</p>}
