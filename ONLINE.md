@@ -1,5 +1,7 @@
 # Put Blue Cench online for everybody
 
+No money yet? See [FREE.md](FREE.md).
+
 One small cloud server runs everything: the app, PostgreSQL, HTTPS, the call relay and daily backups. Your own computer can be off.
 The shop at mrshopkicks.com stays on Netlify. Netlify only points four extra names to the new server.
 

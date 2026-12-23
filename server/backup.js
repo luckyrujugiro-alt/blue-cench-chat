@@ -9,7 +9,8 @@ import { promisify } from 'node:util';
 import { pipeline } from 'node:stream/promises';
 import { Readable, Transform } from 'node:stream';
 import { q, one, tx } from './db.js';
-const MAGIC = Buffer.from('BCBK1'), HEAD = 33, SKIP = ['migrations', 'sessions', 'tokens', 'problems', 'push_subs'];
+import { inDb, parts, saveParts } from './media.js';
+const MAGIC = Buffer.from('BCBK1'), HEAD = 33, SKIP = ['migrations', 'sessions', 'tokens', 'problems', 'push_subs', 'media_data'];
 const key = (pw, salt) => promisify(crypto.scrypt)(String(pw), salt, 32, { N: 32768, r: 8, p: 1, maxmem: 128 * 1024 * 1024 });
 async function tables() { // a table comes after every table it points to
   const all = (await q(`select table_name t from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE' order by 1`)).map((r) => r.t).filter((t) => !SKIP.includes(t));
@@ -32,7 +33,7 @@ async function records(d, fd, order) {
 async function* lines(work, [n, keys], mediaDir) {
   for await (const c of fs.createReadStream(work)) yield c;
   for (const k of keys) {
-    const f = path.join(mediaDir, k.slice(0, 2), k); if (!fs.existsSync(f)) continue;
+    const f = path.join(mediaDir, k.slice(0, 2), k); if (!fs.existsSync(f)) { if (inDb()) for await (const c of parts(k)) yield JSON.stringify({ m: k, d: c.toString('base64') }) + '\n'; continue; }
     for await (const c of fs.createReadStream(f, { highWaterMark: 768 * 1024 })) yield JSON.stringify({ m: k, d: c.toString('base64') }) + '\n';
   }
   yield JSON.stringify({ end: n }) + '\n';
@@ -57,7 +58,7 @@ export async function restore(file, pw, dataDir, say = () => {}) {
   try { await pipeline(...open(file, k, iv, size), async function (s) { for await (const _ of s); }); } catch { throw new Error('The password is wrong, or the file is damaged.'); }
   const media = path.join(dataDir, 'media'), order = await tables(); let n = 0, files = 0, end = null;
   await tx(async (d) => {
-    const cols = new Map(), src = open(file, k, iv, size), rl = readline.createInterface({ input: src[0].pipe(src[1]).pipe(zlib.createGunzip()), crlfDelay: Infinity }); let last = null;
+    const cols = new Map(), src = open(file, k, iv, size), rl = readline.createInterface({ input: src[0].pipe(src[1]).pipe(zlib.createGunzip()), crlfDelay: Infinity }); let last = null; const got = [];
     for await (const line of rl) {
       const x = JSON.parse(line);
       if (x.t) {
@@ -66,10 +67,11 @@ export async function restore(file, pw, dataDir, say = () => {}) {
         const c = Object.keys(x.r).filter((y) => cols.get(x.t).has(y)).map((y) => `"${y}"`).join(',');
         await d.q(`insert into "${x.t}" (${c}) overriding system value select ${c} from jsonb_populate_record(null::"${x.t}", $1::jsonb)${x.t === 'settings' ? ' on conflict (k) do update set v = excluded.v' : ''}`, [JSON.stringify(x.r)]);
         if (++n % 5000 === 0) say(n + ' records');
-      } else if (x.m) { if (!/^[a-z0-9]{20,40}$/.test(x.m)) throw new Error('Bad file name in the backup.'); const f = path.join(media, x.m.slice(0, 2), x.m); fs.mkdirSync(path.dirname(f), { recursive: true }); if (last !== x.m) { fs.rmSync(f, { force: true }); files++; last = x.m; } fs.appendFileSync(f, Buffer.from(x.d, 'base64')); }
+      } else if (x.m) { if (!/^[a-z0-9]{20,40}$/.test(x.m)) throw new Error('Bad file name in the backup.'); const f = path.join(media, x.m.slice(0, 2), x.m); fs.mkdirSync(path.dirname(f), { recursive: true }); if (last !== x.m) { fs.rmSync(f, { force: true }); files++; last = x.m; got.push([f, x.m]); } fs.appendFileSync(f, Buffer.from(x.d, 'base64')); }
       else if ('end' in x) end = x.end;
     }
     if (end !== n) throw new Error('The backup is not complete.');
+    if (inDb()) for (const [f, k] of got) await saveParts(f, k, d);
     for (const r of await d.q(`select table_name t, column_name c from information_schema.columns where table_schema = 'public' and is_identity = 'YES'`)) await d.q(`select setval(pg_get_serial_sequence($1, $2), greatest(1, (select coalesce(max("${r.c}"), 0) from "${r.t}")))`, [`"${r.t}"`, r.c]);
     await d.q('update users set online_until = 0');
   });

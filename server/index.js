@@ -27,6 +27,7 @@ const APPS = path.resolve(process.env.APPS_DIR || path.join(ROOT, 'apps'));
 const PORT = Number(process.env.PORT || 3000), TLS_PORT = Number(process.env.HTTPS_PORT ?? 3443), HOST = process.env.HOST || '0.0.0.0';
 const STATUS = { bad_request: 400, unauthorized: 401, forbidden: 403, not_found: 404, conflict: 409, full: 409, too_large: 413, rate_limited: 429 };
 process.env.SETUP_CODE_NOW = process.env.SETUP_CODE || rid(8);
+if (!process.env.PUBLIC_URL && process.env.RENDER_EXTERNAL_URL) process.env.PUBLIC_URL = process.env.RENDER_EXTERNAL_URL;
 fs.mkdirSync(DATA, { recursive: true });
 if (!fs.existsSync(path.join(DIST, 'index.html'))) { console.error('The web app is not built yet. Run: npm run build'); process.exit(1); }
 
@@ -191,10 +192,12 @@ servers[0].on('error', (e) => { console.error(e.code === 'EADDRINUSE' ? `Port ${
 
 const quiet = beacon({ port: servers[1] ? TLS_PORT : PORT, secure: !!servers[1], name: process.env.SERVER_NAME || os.hostname() });
 const every = (ms, fn) => setInterval(() => Promise.resolve().then(fn).catch((e) => { console.error('job:', e.message); problem('server', e.message, 'job\n' + (e.stack || '')); }), ms);
-every(Number(process.env.SWEEP_MS || 5000), sweepCalls);
-every(Number(process.env.SWEEP_MS || 5000), chatJobs);
+// SAVE_HOURS=1: with nobody connected the jobs wait, so a free database can rest and its monthly hours last.
+const awake = (fn) => () => (process.env.SAVE_HOURS === '1' && !wss.clients.size ? null : fn());
+every(Number(process.env.SWEEP_MS || 5000), awake(sweepCalls));
+every(Number(process.env.SWEEP_MS || 5000), awake(chatJobs));
 every(30000, async () => { const seen = new Set(); for (const ws of wss.clients) { if (!ws.alive) { ws.terminate(); continue; } ws.alive = false; ws.ping(); if (ws.uid) seen.add(ws.uid); } for (const u of seen) await beat(u); });
-every(3600000, async () => { await sweepMedia(); const t = Date.now(); await q('delete from problems where last < $1', [t - 30 * 86400000]); await q('delete from notes where expires < $1', [t]); await q('delete from tokens where expires < $1', [t]); await q('delete from sessions where last_at < $1', [t - SESSION_TTL]); await q('delete from notifs where at < $1', [t - 90 * 86400000]); });
+every(3600000, awake(async () => { await sweepMedia(); const t = Date.now(); await q('delete from problems where last < $1', [t - 30 * 86400000]); await q('delete from notes where expires < $1', [t]); await q('delete from tokens where expires < $1', [t]); await q('delete from sessions where last_at < $1', [t - SESSION_TTL]); await q('delete from notifs where at < $1', [t - 90 * 86400000]); }));
 
 const lan = Object.values(os.networkInterfaces()).flat().filter((x) => x.family === 'IPv4' && !x.internal).map((x) => x.address);
 console.log(`\n  Blue Cench is running.\n\n  On this computer:   http://localhost:${PORT}`);

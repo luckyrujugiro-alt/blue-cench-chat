@@ -1,0 +1,23 @@
+# Free online server on Render. The database is Neon (free) and the call relay is Cloudflare (free). Steps: FREE.md
+services:
+  - type: web
+    name: blue-cench
+    runtime: docker
+    plan: free
+    region: frankfurt
+    branch: main
+    autoDeployTrigger: "off"
+    healthCheckPath: /health
+    envVars:
+      - { key: DATABASE_URL, sync: false }
+      - { key: CF_TURN_KEY_ID, sync: false }
+      - { key: CF_TURN_API_TOKEN, sync: false }
+      - { key: CONTACT_EMAIL, sync: false }
+      - { key: SETUP_CODE, generateValue: true }
+      - { key: MEDIA_STORE, value: db }
+      - { key: MEDIA_DB_MB, value: "600" }
+      - { key: MAX_FILE_MB, value: "10" }
+      - { key: MAX_VIDEO_MB, value: "10" }
+      - { key: SAVE_HOURS, value: "1" }
+      - { key: DB_POOL, value: "5" }
+      - { key: STUN_URLS, value: "stun:stun.cloudflare.com:3478" }

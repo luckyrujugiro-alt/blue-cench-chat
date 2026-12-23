@@ -3,14 +3,29 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { Transform } from 'node:stream';
-import { one, q } from './db.js';
+import { one, q, tx } from './db.js';
 import { AppError, bad, rid, clean } from './util.js';
 import { VIS } from './rpc/shared.js';
 
 let DIR;
 export function openMedia(dataDir) { DIR = path.join(dataDir, 'media'); fs.mkdirSync(DIR, { recursive: true }); }
 const file = (key) => path.join(DIR, key.slice(0, 2), key);
-const MB = 1024 * 1024;
+const MB = 1024 * 1024, PART = 512 * 1024;
+// MEDIA_STORE=db keeps every file in the database too. The disk is then only a fast copy that may disappear.
+export const inDb = () => process.env.MEDIA_STORE === 'db';
+const ROOM = Number(process.env.MEDIA_DB_MB || 600) * MB, coming = new Map();
+export async function saveParts(f, key, on) {
+  await (on ? (fn) => fn(on) : tx)(async (d) => { let n = 0; for await (const c of fs.createReadStream(f, { highWaterMark: PART })) await d.q('insert into media_data (key, n, at, data) values ($1,$2,$3,$4)', [key, n++, Date.now(), c]); });
+}
+export async function* parts(key) { for (let n = 0; ; n++) { const r = await one('select data from media_data where key = $1 and n = $2', [key, n]); if (!r) return; yield Buffer.from(r.data); } }
+// Brings a file back from the database when the disk was wiped. Two people asking at once cause one read.
+function fetchBack(key) {
+  if (!coming.has(key)) coming.set(key, (async () => {
+    const f = file(key), tmp = f + '.' + rid(6) + '.part'; fs.mkdirSync(path.dirname(f), { recursive: true });
+    try { await pipeline(parts(key), fs.createWriteStream(tmp)); if (!fs.statSync(tmp).size) throw new Error('gone'); fs.renameSync(tmp, f); } catch (e) { fs.rmSync(tmp, { force: true }); throw e; }
+  })().finally(() => coming.delete(key)));
+  return coming.get(key);
+}
 export const LIMITS = { image: 15 * MB, video: Number(process.env.MAX_VIDEO_MB || 80) * MB, audio: 25 * MB, file: Number(process.env.MAX_FILE_MB || 50) * MB };
 
 export function sniff(b, hint = '') {
@@ -31,6 +46,7 @@ export async function upload(req, uid, qs, pro) { // Pro accounts may store file
   const max = LIMITS[want] * (pro && want !== 'image' ? 4 : 1);
   const tooBig = () => new AppError('too_large', `That file is too big. The limit is ${Math.round(max / MB)} MB.`);
   if (Number(req.headers['content-length'] || 0) > max) throw tooBig();
+  if (inDb() && (await one('select coalesce(sum(length(data)), 0)::bigint n from media_data')).n + Number(req.headers['content-length'] || 0) > ROOM) throw new AppError('full', 'The free storage of this server is full. Delete old photos or files first.');
   const key = rid(28), dest = file(key), tmp = dest + '.part';
   fs.mkdirSync(path.dirname(dest), { recursive: true });
   let size = 0, head = Buffer.alloc(0);
@@ -45,6 +61,7 @@ export async function upload(req, uid, qs, pro) { // Pro accounts may store file
     const mime = sniff(head, String(req.headers['content-type'] || ''));
     if (want !== 'file' && !mime.startsWith(want + '/')) throw bad(`That is not ${want === 'video' ? 'a video' : want === 'audio' ? 'an audio file' : 'a picture'} this app can open.`);
     fs.renameSync(tmp, dest);
+    if (inDb()) await saveParts(dest, key);
     const n = (k, hi) => Math.min(hi, Math.max(0, Number(qs.get(k)) || 0));
     const m = { id: rid(20), w: Math.round(n('w', 20000)), h: Math.round(n('h', 20000)), dur: n('dur', 36000) };
     await q('insert into media (id, owner, key, mime, name, size, w, h, dur, at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',
@@ -63,6 +80,7 @@ export async function serve(req, res, uid, id, download) {
   if (!m || !(await allowed(m, uid))) { res.writeHead(404); return res.end(); }
   const f = file(m.key);
   let st;
+  if (inDb() && !fs.existsSync(f)) await fetchBack(m.key).catch(() => {});
   try { st = fs.statSync(f); } catch { res.writeHead(404); return res.end(); }
   const inline = !download && /^(image|video|audio)\//.test(m.mime);
   const h = {
@@ -85,6 +103,7 @@ export async function serve(req, res, uid, id, download) {
 // Deletes files whose record is gone, or that were uploaded and never used for a day.
 export async function sweepMedia() {
   await q(`delete from media where scope = 'me' and at < $1`, [Date.now() - 86400000]);
+  if (inDb()) await q('delete from media_data d where at < $1 and not exists (select 1 from media m where m.key = d.key)', [Date.now() - 3600000]);
   if (!fs.existsSync(DIR)) return;
   for (const d of fs.readdirSync(DIR)) {
     const names = fs.readdirSync(path.join(DIR, d));

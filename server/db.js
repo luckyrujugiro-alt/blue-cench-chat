@@ -12,8 +12,11 @@ export async function openDb(dataDir) {
   if (process.env.DATABASE_URL) {
     const { default: pg } = await import('pg');
     pg.types.setTypeParser(20, Number); // bigint
-    const ssl = /sslmode=(require|verify)/.test(process.env.DATABASE_URL) ? { ssl: { rejectUnauthorized: !/sslmode=require/.test(process.env.DATABASE_URL) } } : {};
-    const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL.replace(/[?&]sslmode=\w[\w-]*/, ''), max: Number(process.env.DB_POOL || 10), options: '-c jit=off', ...ssl });
+    // Hosted databases add settings this driver does not know, and their connection pooler refuses start-up options.
+    const u = new URL(process.env.DATABASE_URL), hosted = /\.neon\.tech$/.test(u.hostname), mode = u.searchParams.get('sslmode') || '';
+    for (const k of ['sslmode', 'channel_binding']) u.searchParams.delete(k);
+    const ssl = hosted || /^(require|verify)/.test(mode) ? { ssl: { rejectUnauthorized: hosted || mode !== 'require' } } : {};
+    const pool = new pg.Pool({ connectionString: u.href, max: Number(process.env.DB_POOL || 10), ...(hosted || /pooler/.test(u.hostname) ? {} : { options: '-c jit=off' }), ...ssl });
     pool.on('error', (e) => console.error('database connection:', e.message));
     raw = (s, p) => pool.query(s, p);
     runTx = async (fn) => {

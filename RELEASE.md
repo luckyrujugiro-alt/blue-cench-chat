@@ -1,3 +1,5 @@
+**Version 4.3:** can run online for free. Photos and files are kept in the database, so a free host that wipes its disk loses nothing. Steps are in FREE.md. Your accounts and chats stay.
+
 **Version 4.2:** ready to run online for everybody. A one-command cloud server, a full backup to move your accounts, a server page for the founder, promotion results, and privacy and terms pages. Your accounts and chats stay.
 
 **Version 4.1:** the Bluetooth logo is back. New Design studio with over 100 choices. Polls, lists, events, games, drawings, message effects, planned messages, photos for one look, disappearing messages, an app lock, and a call for help that works with no internet. Your accounts and chats from version 3 and 4 stay.

@@ -18,6 +18,11 @@ Messages, groups, voice notes, voice and video calls, photos, videos, stories an
 
 The Windows and Linux apps contain the whole server. Other people on your Wi-Fi can use it from their phones and computers while the app is open.
 
+## New in version 4.3
+
+- Runs on free hosting: Render, Neon and Cloudflare. See [FREE.md](FREE.md).
+- Photos and files can live in the database, with a storage limit so chat never stops.
+
 ## New in version 4.2
 
 - **Ready for the cloud:** one command puts Blue Cench on an Ubuntu server with PostgreSQL, HTTPS, a call relay, daily backups and safe updates. See [ONLINE.md](ONLINE.md).

@@ -61,3 +61,7 @@
 - A 2.5 GB file between two browsers, with the connection cut in the middle: identical at the end. A 700 MB file between two copies of the Linux app with no server in between: identical.
 - An account made with version 3.2 opened with version 4.
 - Not checked: a real 30 GB file, the real song catalogue (tested with a stand-in), phones, Windows and Mac.
+
+## Added in 4.3
+
+Tested here: disk wiped at restart (accounts and a 1.7 MB photo came back, also when three people asked at once), storage limit, backup and move with the photo, 19 of 19 server tests with files in the database, 19 of 19 with the normal set-up. Not tested: the real Render, Neon and Cloudflare accounts.
