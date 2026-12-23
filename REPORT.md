@@ -1,3 +1,11 @@
+# Blue Cench 4.2: what was checked
+
+- The whole online chain on one machine: HTTPS (Caddy), PostgreSQL 16, the call relay (coturn) and two browsers. Sign-up with the setup code, messages, read marks, a video call forced through the relay, going offline, backup.
+- Moving a Blue Cench from the built-in database to PostgreSQL: 1,213 records and a photo, identical. Wrong password, damaged file, or a server that has accounts: refused, nothing changed.
+- 2,000 people connected, 200 messages a second for 15 seconds: 2,999 sent, 2,999 arrived, 95% within 16 ms. Server and test shared one 2-processor machine.
+- The 19 server tests on PostgreSQL and on the built-in database, and every older browser suite.
+- **Not run:** `deploy/install.sh` on a real cloud server, and the Docker images. The compose file, the Caddy file and the scripts were checked for mistakes only. The public address does not exist yet. No real phones, no two real networks.
+
 # Blue Cench 4.1: what was checked
 
 - 18 server tests, 4 offline engine tests, and every browser suite, all passing. New suite: `test/ui_studio.py`.

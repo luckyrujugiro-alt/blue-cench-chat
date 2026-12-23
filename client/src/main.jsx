@@ -1,6 +1,6 @@
 import { render } from 'preact';
 import { useState } from 'preact/hooks';
-import { initApi, restoreSession, forget } from './api.js';
+import { api, initApi, restoreSession, forget } from './api.js';
 import { app, bus, useBus, applyTheme, applyLook, getThemePref, pref, startRouter, closeAllOverlays, toast } from './state.js';
 import { Mark, GradientDefs } from './ui/common.jsx';
 import { OverlayHost } from './ui/overlays.jsx';
@@ -24,6 +24,10 @@ function Offline({ retry }) {
     </div>
   );
 }
+// Tell the server when a page breaks, so it can be fixed. Never what somebody wrote.
+let told = 0;
+const tellProblem = (message, detail) => { if (told++ < 5 && app.me && message && !/ResizeObserver|Script error/.test(message)) api.problem({ message: String(message), detail: location.hash.split('/')[1] + '\n' + String(detail || '') }).catch(() => {}); };
+addEventListener('error', (e) => tellProblem(e.message, e.error?.stack)); addEventListener('unhandledrejection', (e) => { const r = e.reason; if (r && !r.code && r.name !== 'AbortError' && r.name !== 'NotAllowedError') tellProblem(r.message || r, r.stack); });
 function Root() {
   const [authed, setAuthed] = useState(!!app.me);
   useBus('authed', () => { setAuthed(true); if (hasNative()) nearby().catch(() => {}); });

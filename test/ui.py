@@ -16,6 +16,7 @@ def step(name, fn):
             try: shot(pg, 'FAIL-' + re.sub(r'\W+', '-', name) + '-' + n)
             except Exception: pass
 def person(b, n, w=1280, hgt=820, mobile=False, perms=False, **k):
+    if BASE.startswith('https'): k['ignore_https_errors'] = True
     c = b.new_context(viewport={'width': w, 'height': hgt}, permissions=['camera', 'microphone', 'geolocation', 'clipboard-read', 'clipboard-write'], geolocation={'latitude': -1.9441, 'longitude': 30.0619}, has_touch=mobile, is_mobile=mobile, **k)
     c.add_init_script("try{localStorage.getItem('bc.start')||localStorage.setItem('bc.start','home');localStorage.getItem('bc.festive')||localStorage.setItem('bc.festive','off')}catch{}")
     if not perms: c.add_init_script("try{localStorage.setItem('bc.perms','1')}catch{}")

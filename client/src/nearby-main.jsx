@@ -13,6 +13,7 @@ import { CallCard } from './ui/nearbycall.jsx';
 import { PermList } from './ui/dash.jsx';
 import { nearby } from './nearby/host.js';
 import { Studio } from './ui/studio.jsx';
+import { WorldCard } from './lib/world.jsx';
 import { Scene } from './ui/fx.jsx';
 
 const list = () => { try { return JSON.parse(localStorage.getItem('bc.servers')) || []; } catch { return []; } };
@@ -21,7 +22,7 @@ function Online() {
   useEffect(() => { nearby().then(setN); }, []); useBus('nb', () => t((x) => x + 1));
   const open = (u) => { u = u.trim(); if (!u) return; if (!/^https?:\/\//i.test(u)) u = 'https://' + u; try { u = new URL(u).origin; } catch { return toast('That address is not valid.', 'error'); } const l = [u, ...old.filter((x) => x !== u)].slice(0, 6); setOld(l); localStorage.setItem('bc.servers', JSON.stringify(l)); window.bcNative.call('openServer', { url: u }).catch((e) => toast(e.message, 'error')); };
   const near = n ? [...n.servers.values()].filter((s) => Date.now() - s.at < 20000) : [];
-  return <div class="nb-on"><section class="card"><h1>Blue Cench online</h1><p class="muted">Chats, calls, groups, stories and posts with everyone on your Blue Cench server.</p>
+  return <div class="nb-on"><WorldCard /><section class="card"><h1>Blue Cench online</h1><p class="muted">Chats, calls, groups, stories and posts with everyone on your Blue Cench server.</p>
     {near.map((s) => <button type="button" class="urow-main pick" key={s.url} onClick={() => open(s.url)}><span class="perm-i"><I n="wifi" s={20} /></span><span class="urow-t"><b>{s.name || 'Blue Cench'}</b><span class="muted">On this Wi-Fi, {s.url}</span></span></button>)}
     {old.filter((u) => !near.some((s) => s.url === u)).map((u) => <button type="button" class="urow-main pick" key={u} onClick={() => open(u)}><span class="perm-i"><I n="link" s={20} /></span><span class="urow-t"><b>{u.replace(/^https?:\/\//, '')}</b><span class="muted">Used before</span></span></button>)}
     <form class="form" onSubmit={(e) => { e.preventDefault(); open(v); }}><label class="lbl" for="on-a">Server address</label><input id="on-a" class="fld" inputMode="url" autocapitalize="none" placeholder="192.168.1.20:3443" value={v} onInput={(e) => setV(e.target.value)} /><button type="submit" class="btn primary" disabled={!v.trim()}>Open</button></form></section></div>;

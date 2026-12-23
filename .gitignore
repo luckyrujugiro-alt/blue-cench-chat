@@ -10,3 +10,4 @@ __pycache__/
 *.keystore
 *key-keep-private*
 password.txt
+deploy/.env

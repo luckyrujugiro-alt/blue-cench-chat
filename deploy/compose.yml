@@ -1,0 +1,40 @@
+# Blue Cench online: the app, PostgreSQL, HTTPS (Caddy) and the call relay (coturn). Settings are in deploy/.env, made by install.sh.
+name: bluecench
+x-log: &log { driver: json-file, options: { max-size: 10m, max-file: "5" } }
+services:
+  app:
+    build: ..
+    image: bluecench-app
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://bluecench:${DB_PASSWORD}@db:5432/bluecench
+    volumes: ["data:/data"]
+    depends_on: { db: { condition: service_healthy } }
+    logging: *log
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment: { POSTGRES_USER: bluecench, POSTGRES_PASSWORD: "${DB_PASSWORD}", POSTGRES_DB: bluecench }
+    volumes: ["db:/var/lib/postgresql/data"]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U bluecench"], interval: 5s, timeout: 3s, retries: 20 }
+    logging: *log
+  web:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports: ["80:80", "443:443", "443:443/udp"]
+    environment: { SITE: "${SITE}", API_SITE: "${API_SITE}", ADMIN_SITE: "${ADMIN_SITE}", CDN_SITE: "${CDN_SITE}" }
+    volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro", "certs:/data"]
+    logging: *log
+  turn:
+    image: coturn/coturn:4.6-alpine
+    restart: unless-stopped
+    network_mode: host
+    # The relay may only reach the internet, never this server's own network.
+    command: >
+      -n --log-file=stdout --no-cli --fingerprint --lt-cred-mech --use-auth-secret --static-auth-secret=${TURN_SECRET} --realm=${SITE}
+      --listening-port=3478 --external-ip=${SERVER_IP} --min-port=49160 --max-port=49400 --no-multicast-peers --no-tls --no-dtls --user-quota=12 --total-quota=240
+      --denied-peer-ip=0.0.0.0-0.255.255.255 --denied-peer-ip=10.0.0.0-10.255.255.255 --denied-peer-ip=100.64.0.0-100.127.255.255 --denied-peer-ip=127.0.0.0-127.255.255.255
+      --denied-peer-ip=169.254.0.0-169.254.255.255 --denied-peer-ip=172.16.0.0-172.31.255.255 --denied-peer-ip=192.168.0.0-192.168.255.255 --denied-peer-ip=::1 --denied-peer-ip=fc00::-fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff
+    logging: *log
+volumes: { data: {}, db: {}, certs: {} }

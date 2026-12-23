@@ -1,7 +1,11 @@
-import { q, one, dbKind } from '../db.js';
+import fs from 'node:fs';
+import os from 'node:os';
+import { q, one, dbKind, setting, setSetting } from '../db.js';
+import { problem } from '../problems.js';
+import { lockWith } from '../backup.js';
 import { connections, redisOn, emit } from '../hub.js';
 import { mailOn } from '../mail.js';
-import { AppError, notFound, forbidden, bad, rid, clean, limit, likeEsc, DAY } from '../util.js';
+import { AppError, notFound, forbidden, bad, rid, clean, limit, likeEsc, DAY, secret, checkPassword } from '../util.js';
 import { CARD, REL, NOBLOCK, audit, notify } from './shared.js';
 import * as account from './account.js';
 import * as people from './people.js';
@@ -11,6 +15,7 @@ import * as chat from './chat.js';
 import * as calls from './calls.js';
 import * as more from './more.js';
 
+export const tickets = new Map(); // one-time links for a backup download
 const general = {
   async notifs(ctx, { before }) {
     const r = await q(`select n.id, n.type, ${CARD('u')} "user", case when p.id is not null then jsonb_build_object('id', p.id, 'media', p.media->0) end post, n.text, n.link, n.at, n.read, ${REL('u', '$1')} relation,
@@ -44,6 +49,27 @@ const general = {
 const staff = (ctx, founder) => { if (ctx.user.role === 'user' || (founder && ctx.user.role !== 'founder')) throw forbidden(founder ? 'Only the founder can do that.' : 'Your account does not have access to this page.'); };
 const target = async (ctx, id) => { const u = await one('select * from users where id = $1', [String(id)]); if (!u) throw notFound('This account does not exist.'); if (u.id === ctx.uid || u.role === 'founder' || (u.role === 'moderator' && ctx.user.role !== 'founder')) throw forbidden('You cannot change this account.'); return u; };
 const admin = {
+  // The app tells the server when a page breaks. Only the message and place, never what the person wrote.
+  async problem(ctx, a) { await limit('problem:' + ctx.ip, 20, 3600000); await problem('app', clean(a.message, 300, true), clean(a.detail, 1500) + '\n' + String(ctx.ua).slice(0, 160)); return { ok: true }; },
+  async adminHealth(ctx) {
+    staff(ctx, true); const disk = await fs.promises.statfs(process.env.DATA_DIR || '.').catch(() => null);
+    return { problems: await q('select * from problems order by last desc limit 50'), disk: disk && { free: disk.bavail * disk.bsize, all: disk.blocks * disk.bsize }, load: os.loadavg()[0] / os.cpus().length, node: process.version, address: process.env.PUBLIC_URL || '', online: !!process.env.PUBLIC_URL, email: mailOn(), contact: !!process.env.CONTACT_EMAIL, relay: calls.iceServers('x').relay };
+  },
+  // What is happening this moment. The dashboard asks every few seconds while the Server page is open.
+  async adminLive(ctx) {
+    staff(ctx, true); const t = performance.now(), m = await one('select count(*)::int n from (select at from messages order by id desc limit 5000) x where at > $1', [Date.now() - 60000]), db = performance.now() - t;
+    return { devices: connections(), perMinute: m.n, calls: (await one('select count(*)::int n from calls where status = $1', ['active'])).n, db: Math.round(db * 10) / 10, memory: process.memoryUsage().rss, up: Math.floor(process.uptime()), load: os.loadavg()[0] / os.cpus().length, database: dbKind };
+  },
+  async clearProblems(ctx) { staff(ctx, true); await q('delete from problems'); return { ok: true }; },
+  async backupTicket(ctx, a) {
+    staff(ctx, true); await limit('backup:' + ctx.uid, 10, 3600000); if (!(await checkPassword(String(a.password || ''), ctx.user.pass))) throw bad('That password is not right.');
+    for (const [k, v] of tickets) if (v.until < Date.now()) tickets.delete(k); const id = secret(24); tickets.set(id, { uid: ctx.uid, until: Date.now() + 60000, secret: await lockWith(a.password) }); await audit(ctx, 'Downloaded a full backup'); return { ticket: id };
+  },
+  async adStats(ctx) {
+    staff(ctx); const d = Math.floor(Date.now() / DAY) - 29, s = await one(`select count(*) filter (where kind = 'view')::int views, count(*) filter (where kind = 'click')::int clicks, count(distinct user_id)::int people from ad_events where day >= $1`, [d]);
+    return { on: (await setting('adson'))?.on !== false, ...s, items: await q(`select a.id, p.title, a.status, count(*) filter (where e.kind = 'view')::int views, count(*) filter (where e.kind = 'click')::int clicks from ads a join products p on p.id = a.product left join ad_events e on e.ad_id = a.id group by a.id, p.title order by a.at desc limit 30`) };
+  },
+  async setAds(ctx, a) { staff(ctx, true); await setSetting('adson', { on: !!a.on }); await audit(ctx, a.on ? 'Turned promotions on' : 'Turned promotions off'); return { ok: true }; },
   async adminStats(ctx) {
     staff(ctx, true);
     const t = Date.now(), day = new Date().setUTCHours(0, 0, 0, 0);

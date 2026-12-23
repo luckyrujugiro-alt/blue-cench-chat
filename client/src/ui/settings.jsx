@@ -1,3 +1,4 @@
+import { Legal } from './common.jsx';
 import { useState, useRef } from 'preact/hooks';
 import { I } from '../lib/icons.jsx';
 import { api, uploadImage, doLogout, forget, saveMe } from '../api.js';
@@ -306,6 +307,7 @@ export function SettingsPage() {
           <button type="button" class="btn ghost danger-t" onClick={() => openOverlay(({ close }) => <DeleteDialog close={close} />, { label: 'Delete your account' })}>Delete account</button>
         </div>
       </Section>
+      <Legal />
     </div>
   );
 }

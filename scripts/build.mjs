@@ -18,7 +18,7 @@ fs.rmSync(DIST, { recursive: true, force: true });
 fs.mkdirSync(path.join(DIST, 'fonts'), { recursive: true });
 const put = (f, d) => fs.writeFileSync(path.join(DIST, f), d), v = { js: hash(js), css: hash(css), boot: hash(boot) };
 put('app.js', js); put('app.css', css); put('boot.js', boot); put('emoji.json', emoji);
-for (const f of ['favicon.svg', 'doodle.svg', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png']) fs.copyFileSync(P('client', f), path.join(DIST, f));
+for (const f of ['favicon.svg', 'doodle.svg', 'pages.css', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png']) fs.copyFileSync(P('client', f), path.join(DIST, f));
 for (const f of fs.readdirSync(P('client/fonts'))) fs.copyFileSync(P('client/fonts', f), path.join(DIST, 'fonts', f));
 const html = fs.readFileSync(P('client/index.template.html'), 'utf8').replace('<!--HEAD-->', `<link rel="stylesheet" href="/app.css?v=${v.css}">\n<script src="/boot.js?v=${v.boot}"></script>\n<script src="/app.js?v=${v.js}" defer></script>`);
 put('index.html', html);

@@ -230,3 +230,5 @@ export function Media({ m, alt, class: cls, auto, onEnd, paused }) {
     {!on && !auto && <button type="button" class="vid-p" onClick={() => r.current.play()} aria-label="Play video"><I n="play" s={30} fill /></button>}</span>;
 }
 export const postLink = (id) => location.origin + location.pathname + '#/p/' + id;
+
+export const Legal = () => <nav class="legal" aria-label="About this service">{[['about', 'About'], ['privacy', 'Privacy'], ['terms', 'Terms'], ['cookies', 'Cookies'], ['contact', 'Contact']].map(([k, l]) => <a key={k} href={'/' + k}>{l}</a>)}</nav>;

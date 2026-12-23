@@ -15,6 +15,10 @@ import { typing, dropSignal, chatJobs } from './rpc/chat.js';
 import { signal, sweepCalls, iceServers } from './rpc/calls.js';
 import { SESSION_TTL } from './rpc/account.js';
 import { beacon } from './beacon.js';
+import { page, PAGES } from './pages.js';
+import { problem } from './problems.js';
+import { writeBackup } from './backup.js';
+import { tickets } from './rpc/index.js';
 import { AppError, sha, rid, limit } from './util.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..'), DIST = path.join(ROOT, 'dist');
@@ -51,7 +55,7 @@ const SEC = {
   'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'x-frame-options': 'DENY',
   'permissions-policy': 'camera=(self), microphone=(self), geolocation=(self), display-capture=(self)',
 };
-const CSP = "default-src 'self'; img-src 'self' data: blob: https://*.mzstatic.com; media-src 'self' blob: https://*.itunes.apple.com https://*.mzstatic.com" + (process.env.MUSIC_API ? ' ' + new URL(process.env.MUSIC_API).origin : '') + "; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self' ws: wss:; font-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'";
+const CSP = "default-src 'self'; img-src 'self' data: blob: https://*.mzstatic.com; media-src 'self' blob: https://*.itunes.apple.com https://*.mzstatic.com" + (process.env.MUSIC_API ? ' ' + new URL(process.env.MUSIC_API).origin : '') + "; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self' ws: wss: https://bluecench.mrshopkicks.com; font-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'";
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json' };
 const files = new Map();
 function asset(p) {
@@ -86,7 +90,7 @@ async function handle(req, res) {
   const cookies = [];
   ctx.setCookie = (v) => { cookies[0] = `bc_sid=${v}; Path=/; HttpOnly; SameSite=Lax${ctx.secure ? '; Secure' : ''}; Max-Age=${v ? Math.floor(SESSION_TTL / 1000) : 0}`; };
   try {
-    if (url.pathname === '/health') return json(200, { ok: !!(await one('select 1 x')) });
+    if (url.pathname === '/health') return json(200, { ok: !!(await one('select 1 x')), app: 'blue-cench' }, { 'access-control-allow-origin': '*' });
     if (req.method === 'POST') {
       if (req.headers['x-blue-cench'] !== '1' || !sameOrigin(req)) throw new AppError('forbidden', 'This request did not come from the app.');
       await signIn(ctx, req);
@@ -103,6 +107,14 @@ async function handle(req, res) {
       throw new AppError('not_found', 'Not found');
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405); return res.end(); }
+    if (PAGES.includes(url.pathname.slice(1))) { const b = page(url.pathname.slice(1)); res.writeHead(200, { ...SEC, 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache', 'content-security-policy': "default-src 'none'; img-src 'self'; style-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'" }); return res.end(req.method === 'HEAD' ? undefined : b); }
+    if (url.pathname === '/robots.txt') { res.writeHead(200, { 'content-type': 'text/plain' }); return res.end('User-agent: *\nDisallow: /rpc/\nDisallow: /media/\n'); }
+    if (url.pathname === '/ads.txt') { res.writeHead(process.env.ADS_TXT ? 200 : 404, { 'content-type': 'text/plain' }); return res.end((process.env.ADS_TXT || '') + '\n'); }
+    if (url.pathname === '/backup') { // a ticket works once, for a minute, and only for the founder who typed the password
+      await signIn(ctx, req); const k = tickets.get(url.searchParams.get('ticket')); tickets.delete(url.searchParams.get('ticket')); if (!k || k.uid !== ctx.uid || k.until < Date.now()) { res.writeHead(404); return res.end('This link was used or is too old.'); }
+      res.writeHead(200, { ...SEC, 'content-type': 'application/octet-stream', 'cache-control': 'no-store', 'content-disposition': `attachment; filename="blue-cench-${new Date().toISOString().slice(0, 10)}.bcbackup"` });
+      return await writeBackup(res, k.secret, DATA);
+    }
     // The Android and desktop apps, when someone put them in the folder called apps.
     if (url.pathname === '/apps.json') { const os_ = (f) => (/\.apk$/i.test(f) ? 'android' : /mac|darwin|\.dmg$/i.test(f) ? 'mac' : /win/i.test(f) || /\.exe$/i.test(f) ? 'windows' : /linux|\.AppImage$|\.tar\.gz$/i.test(f) ? 'linux' : null); const items = (fs.existsSync(APPS) ? fs.readdirSync(APPS) : []).map((f) => ({ file: f, os: os_(f), size: fs.statSync(path.join(APPS, f)).size })).filter((x) => x.os); return json(200, { items }); }
     if (url.pathname.startsWith('/apps/')) {
@@ -119,7 +131,7 @@ async function handle(req, res) {
     }
     sendStatic(req, res, url);
   } catch (e) {
-    if (!(e instanceof AppError)) console.error(new Date().toISOString(), url.pathname, e);
+    if (!(e instanceof AppError)) { console.error(new Date().toISOString(), url.pathname, e); problem('server', e.message, url.pathname + '\n' + (e.stack || '')); }
     if (res.headersSent) return res.destroy();
     json(STATUS[e.code] || 500, { ok: false, error: e instanceof AppError ? { code: e.code, message: e.message } : { code: 'error', message: 'Something went wrong on the server. Please try again.' } });
   }
@@ -144,7 +156,7 @@ async function upgrade(req, sock, head) {
           else if (m.t === 'sig') await signal(ctx.uid, m);
           else if (m.t === 'drop') await dropSignal(ctx.uid, m);
           else if (m.t === 'ping') ws.send('{"t":"pong"}');
-        } catch (e) { if (!(e instanceof SyntaxError)) console.error('ws:', e.message); }
+        } catch (e) { if (!(e instanceof SyntaxError)) { console.error('ws:', e.message); problem('server', e.message, 'live\n' + (e.stack || '')); } }
       });
       ws.on('error', () => {});
       ws.on('close', () => { clearInterval(refill); detach(ws); });
@@ -178,11 +190,11 @@ for (const s of servers) s.on('upgrade', upgrade);
 servers[0].on('error', (e) => { console.error(e.code === 'EADDRINUSE' ? `Port ${PORT} is already in use. Close the other program or set PORT to another number.` : e.message); process.exit(1); });
 
 const quiet = beacon({ port: servers[1] ? TLS_PORT : PORT, secure: !!servers[1], name: process.env.SERVER_NAME || os.hostname() });
-const every = (ms, fn) => setInterval(() => Promise.resolve().then(fn).catch((e) => console.error('job:', e.message)), ms);
+const every = (ms, fn) => setInterval(() => Promise.resolve().then(fn).catch((e) => { console.error('job:', e.message); problem('server', e.message, 'job\n' + (e.stack || '')); }), ms);
 every(Number(process.env.SWEEP_MS || 5000), sweepCalls);
 every(Number(process.env.SWEEP_MS || 5000), chatJobs);
 every(30000, async () => { const seen = new Set(); for (const ws of wss.clients) { if (!ws.alive) { ws.terminate(); continue; } ws.alive = false; ws.ping(); if (ws.uid) seen.add(ws.uid); } for (const u of seen) await beat(u); });
-every(3600000, async () => { await sweepMedia(); const t = Date.now(); await q('delete from notes where expires < $1', [t]); await q('delete from tokens where expires < $1', [t]); await q('delete from sessions where last_at < $1', [t - SESSION_TTL]); await q('delete from notifs where at < $1', [t - 90 * 86400000]); });
+every(3600000, async () => { await sweepMedia(); const t = Date.now(); await q('delete from problems where last < $1', [t - 30 * 86400000]); await q('delete from notes where expires < $1', [t]); await q('delete from tokens where expires < $1', [t]); await q('delete from sessions where last_at < $1', [t - SESSION_TTL]); await q('delete from notifs where at < $1', [t - 90 * 86400000]); });
 
 const lan = Object.values(os.networkInterfaces()).flat().filter((x) => x.family === 'IPv4' && !x.internal).map((x) => x.address);
 console.log(`\n  Blue Cench is running.\n\n  On this computer:   http://localhost:${PORT}`);

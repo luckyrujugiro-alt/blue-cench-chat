@@ -46,6 +46,21 @@ jobs:
           cp apps/BlueCenchChat.apk release/; ls -la release
           if gh release view "v$V" >/dev/null 2>&1; then echo "v$V is already published. Raise the version in package.json for a new release."; exit 0; fi
           gh release create "v$V" release/BlueCenchChat-Setup.exe release/BlueCenchChat-Setup.exe.sha256 release/BlueCenchChat.apk release/BlueCenchChat.deb release/BlueCenchChat-Linux.tar.gz --target "$GITHUB_SHA" --latest --title "Blue Cench $V" --notes-file RELEASE.md
+  # Builds and starts the cloud set-up the way deploy/install.sh does, with a home-made certificate.
+  cloud:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start everything and open it over HTTPS
+        run: |
+          cd deploy
+          printf 'SITE=blue.localhost\nAPI_SITE=api.localhost\nADMIN_SITE=admin.localhost\nCDN_SITE=cdn.localhost\nSERVER_IP=127.0.0.1\nPUBLIC_URL=https://blue.localhost\nCONTACT_EMAIL=a@example.com\nOWNER_NAME=Test\nDB_PASSWORD=x1\nSETUP_CODE=abc123\nTURN_SECRET=x2\nSTUN_URLS=\nTURN_URLS=turn:127.0.0.1:3478\n' > .env
+          docker compose -f compose.yml up -d --build
+          for i in $(seq 60); do curl -fsk --resolve blue.localhost:443:127.0.0.1 https://blue.localhost/health && break; sleep 2; done
+          curl -fsk --resolve blue.localhost:443:127.0.0.1 https://blue.localhost/privacy | grep -q '<h1>Privacy'
+          test "$(docker compose -f compose.yml ps --status running -q | wc -l)" = 4 || { docker compose -f compose.yml ps -a; docker compose -f compose.yml logs --tail 40; exit 1; }
+          docker compose -f compose.yml logs --tail 5 app turn
   apple:
     needs: build
     runs-on: macos-latest

@@ -2,6 +2,12 @@ node_modules
 data
 release
 android
+ios
+desktop/bin
 apps
+test
+.git
 .env
+deploy/.env
 __pycache__
+dist

@@ -5,6 +5,7 @@ import { cx, Img, Avatar, Mark, Verified, Spinner, Empty, UserRow, PageHead, Sen
 import { confirmBox, actionSheet } from './overlays.jsx';
 import { num3 } from './auth.jsx';
 import { money } from './pro.jsx';
+import { Health, AdNumbers } from './health.jsx';
 import { timeAgo, count, plural, fullDate } from '../lib/format.js';
 
 const size = (n) => (n > 1e9 ? (n / 1e9).toFixed(1) + ' GB' : (n / 1e6).toFixed(1) + ' MB');
@@ -35,7 +36,7 @@ function Overview({ go: to }) {
   const { stats: s, series, from, health: h2 } = S.data, p = P.data, up = h2.uptime > 86400 ? Math.floor(h2.uptime / 86400) + ' days' : h2.uptime > 3600 ? Math.floor(h2.uptime / 3600) + ' hours' : Math.max(1, Math.floor(h2.uptime / 60)) + ' min', most = Math.max(1, ...p.sources.map((x) => x.n)), Face = ({ u, sub }) => <a class="ad-f" href={'#/u/' + u.username}><span class="pos"><Avatar user={u} size={46} />{(u.online ?? true) && <i class="on-dot" />}</span><span class="urow-t"><b class="uname">{u.name}{u.verified && <Verified k={u.verified} />}</b><small>{sub}</small></span></a>;
   return (<>
     <div class="ad-top"><section class="ad-hero"><small>Accounts</small><b>{s.users.toLocaleString()}</b><p>{s.today ? '+' + s.today + ' today' : 'Nobody new yet today'}, {s.week} in 7 days</p><Mark size={150} flat /></section>
-      <section class="ad-hero now"><small>Online now</small><b>{s.online.toLocaleString()}</b><p>{s.active} in the last 24 hours</p><span class="ad-faces">{p.online.slice(0, 7).map((u) => <Avatar key={u.id} user={u} size={34} />)}</span></section>
+      <section class="ad-hero now"><small>Online now</small><b>{s.online.toLocaleString()}</b><p>{(s.users - s.online).toLocaleString()} offline, {s.active} in the last 24 hours</p><span class="ad-faces">{p.online.slice(0, 7).map((u) => <Avatar key={u.id} user={u} size={34} />)}</span></section>
       <section class="ad-hero gold"><small>Pro income, 30 days</small><b>{p.money.length ? money(p.money[0].month || 0, p.money[0].currency) : '0'}</b><p>{p.money.length ? p.money.map((m) => money(m.total, m.currency)).join(', ') + ' in total' : 'Open Pro to start earning'}</p><button type="button" class="btn ghost sm" onClick={() => to('Pro')}>{p.waiting ? plural(p.waiting, 'payment') + ' to check' : 'Pro settings'}</button></section></div>
     <Goal n={s.mine} />
     <div class="stats-g">{[['Blue ticks', p.ticks.blue], ['Golden ticks', p.ticks.gold], ['Pro accounts', p.ticks.pro], ['Messages', s.messages], ['Posts', s.posts], ['Stories', s.stories], ['Groups', s.groups], ['Calls', s.calls]].map(([l, n]) => <div class="stat-c" key={l}><b>{count(n)}</b><span>{l}</span></div>)}</div>
@@ -97,8 +98,8 @@ export function AdminPage() {
   const run = (p, ok) => p.then(() => toast(ok), (e) => toast(e.message, 'error'));
   return (
     <div class="admin"><PageHead title={boss ? 'Founder dashboard' : 'Moderation'} />
-      <div class="seg-tabs" role="tablist">{(boss ? ['Overview', 'Accounts', 'Pro', 'Reports', 'Promotions', 'Log'] : ['Reports', 'Accounts', 'Promotions']).map((t) => <button key={t} type="button" role="tab" aria-selected={tab === t} class={cx('tab', tab === t && 'on')} onClick={() => setTab(t)}>{t}</button>)}</div>
-      {tab === 'Overview' ? <Overview go={setTab} /> : tab === 'Reports' ? <Reports run={run} /> : tab === 'Accounts' ? <Accounts run={run} boss={boss} /> : tab === 'Promotions' ? <Promotions run={run} /> : tab === 'Pro' ? <Pro run={run} /> : <Log />}
+      <div class="seg-tabs" role="tablist">{(boss ? ['Overview', 'Accounts', 'Pro', 'Reports', 'Promotions', 'Server', 'Log'] : ['Reports', 'Accounts', 'Promotions']).map((t) => <button key={t} type="button" role="tab" aria-selected={tab === t} class={cx('tab', tab === t && 'on')} onClick={() => setTab(t)}>{t}</button>)}</div>
+      {tab === 'Overview' ? <Overview go={setTab} /> : tab === 'Reports' ? <Reports run={run} /> : tab === 'Accounts' ? <Accounts run={run} boss={boss} /> : tab === 'Server' ? <Health /> : tab === 'Promotions' ? <><AdNumbers boss={boss} /><Promotions run={run} /></> : tab === 'Pro' ? <Pro run={run} /> : <Log />}
     </div>
   );
 }

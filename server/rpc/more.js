@@ -159,6 +159,7 @@ export const methods = {
     return { ok: true };
   },
   async ad(ctx) { // one promotion for the feed, not your own, least shown to you first
+    if ((await setting('adson'))?.on === false) return null;
     const r = await one(`select a.id ad, ${PROD} from ads a join products p on p.id = a.product join users u on u.id = p.owner where a.status = 'active' and a.ends > $2 and u.id <> $1 and not u.banned and ${NOBLOCK('u', '$1')} order by (select count(*) from ad_events e where e.ad_id = a.id and e.user_id = $1), random() limit 1`, [ctx.uid, Date.now()]);
     return r ? { ad: r.ad, ...r.v } : null;
   },

@@ -1,3 +1,5 @@
+import { WorldCard } from '../lib/world.jsx';
+import { Legal } from './common.jsx';
 import { useState, useEffect, useRef } from 'preact/hooks';
 import { I } from '../lib/icons.jsx';
 import { api, authenticate, uploadImage, saveMe } from '../api.js';
@@ -96,8 +98,9 @@ export function AuthPage() {
         {mode === 'login' && <p class="auth-switch"><button type="button" class="lnk-btn quiet" onClick={() => to('code')}>Forgot your password?</button></p>}
         {mode === 'code' && app.mail && <p class="auth-switch">No code? <button type="button" class="lnk-btn" disabled={!f.username} onClick={() => api.forgot({ username: f.username }).then(() => setOk('If this account has a confirmed email, a reset link is on its way.'), (x) => setErr(x.message))}>Email me a reset link</button></p>}
         {mode === 'login' ? <div class="auth-new"><button type="button" class="btn ghost block" onClick={() => to('signup')}>Create new account</button></div> : <p class="auth-switch">Have an account? <button type="button" class="lnk-btn" onClick={() => to('login')}>Log in</button></p>}</>}
+        <WorldCard />
         {/BlueCenchApp/.test(navigator.userAgent) && <p class="center"><a class="lnk" href="bluecench://nearby">Back to Nearby</a></p>}
-      </div></section>
+      </div><Legal /></section>
     </div>
   );
 }

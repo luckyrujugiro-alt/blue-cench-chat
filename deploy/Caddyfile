@@ -1,0 +1,31 @@
+# HTTPS certificates are made and renewed by themselves.
+(app) {
+	encode zstd gzip
+	header Strict-Transport-Security "max-age=31536000"
+	reverse_proxy app:3000 {
+		header_up -CF-Connecting-IP
+	}
+}
+{$SITE} {
+	import app
+}
+# The apps can use this address for the API. It is the same server.
+{$API_SITE} {
+	import app
+}
+# The dashboard is a page of the app, so there is one login to protect, not two.
+{$ADMIN_SITE} {
+	redir https://{$SITE}/#/admin 302
+}
+# Only public files: icons, fonts and the app itself. Private photos are never here, they need a login.
+{$CDN_SITE} {
+	@public path /fonts/* /favicon.svg /icon-192.png /icon-512.png /doodle.svg /emoji.json
+	handle @public {
+		header Access-Control-Allow-Origin *
+		header Cache-Control "public, max-age=86400"
+		reverse_proxy app:3000
+	}
+	handle {
+		redir https://{$SITE}/ 302
+	}
+}

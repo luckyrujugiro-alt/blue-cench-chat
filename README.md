@@ -18,6 +18,15 @@ Messages, groups, voice notes, voice and video calls, photos, videos, stories an
 
 The Windows and Linux apps contain the whole server. Other people on your Wi-Fi can use it from their phones and computers while the app is open.
 
+## New in version 4.2
+
+- **Ready for the cloud:** one command puts Blue Cench on an Ubuntu server with PostgreSQL, HTTPS, a call relay, daily backups and safe updates. See [ONLINE.md](ONLINE.md).
+- **Move your accounts:** Dashboard, Server, Download a full backup. The file is locked with your password and can be loaded on an empty server.
+- **Server page for the founder:** address, relay, email, disk, processor, and what went wrong in the app or on the server.
+- **Promotion results:** views, clicks and a switch to turn promotions off. They are never shown inside private chats.
+- **Public pages:** About, Contact, Privacy, Terms and Cookies.
+- **Blue Cench worldwide:** the Windows, Mac, Linux and Android apps show a button for the online address as soon as it answers.
+
 ## New in version 4.1
 
 - **The Bluetooth logo is back.**
