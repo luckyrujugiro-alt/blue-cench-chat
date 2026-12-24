@@ -1,3 +1,5 @@
+**Version 4.5:** password reset by email, and calls between any two networks through a free relay. The owner sees both working with test buttons in Dashboard, Server. Your accounts and chats stay.
+
 **Version 4.4.1:** you stay signed in when the server is asleep, restarting or being updated. You can also log in with your display name. Your accounts and chats stay.
 
 **Version 4.4:** the new Cench Pro. A member card, 28 moving styles your friends can see, 8 badges, longer stories, bigger files, more links, a free trial, gifts for friends, and paying with MTN or Airtel in one press. The owner sets the price. Your accounts and chats stay.

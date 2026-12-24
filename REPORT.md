@@ -69,3 +69,7 @@ Tested here: disk wiped at restart (accounts and a 1.7 MB photo came back, also 
 ## Added in 4.4
 
 Tested here: every Pro rule on the server (20 of 20 server tests, on PostgreSQL and built-in), three people in a browser (owner sets a price, trial, wearing styles, a friend sees them, gift, payment confirmed), phone and computer sizes, light and dark, the message before Pro ends, backup and move, free-host start. Not tested: a real mobile money payment, which happens outside the app. The MTN and Airtel codes come from published Rwandan sources and were checked letter by letter, but no real payment was made.
+
+## Added in 4.5
+
+Tested here with stand-ins: an email service, and a real TURN server on this computer. Confirming an email, resetting a password by email, both test buttons, an honest error when the service refuses, and a video call that could only use the relay. The live services are tested on the live site with the same buttons.

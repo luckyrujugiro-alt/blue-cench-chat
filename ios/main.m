@@ -73,7 +73,7 @@ static void onNet(const char *j) { NSString *s = [NSString stringWithUTF8String:
 }
 - (UIStatusBarStyle)preferredStatusBarStyle { return UIStatusBarStyleLightContent; }
 - (WKWebView *)page:(BOOL)own {
-  WKWebViewConfiguration *c = [WKWebViewConfiguration new]; c.allowsInlineMediaPlayback = YES; c.mediaTypesRequiringUserActionForPlayback = WKAudiovisualMediaTypeNone; c.applicationNameForUserAgent = @"BlueCenchApp/4.4 iOS";
+  WKWebViewConfiguration *c = [WKWebViewConfiguration new]; c.allowsInlineMediaPlayback = YES; c.mediaTypesRequiringUserActionForPlayback = WKAudiovisualMediaTypeNone; c.applicationNameForUserAgent = @"BlueCenchApp/4.5 iOS";
   if (own) { [c setURLSchemeHandler:self forURLScheme:HOME]; [c.userContentController addScriptMessageHandler:self name:@"bc"]; } // only the page inside the app gets this
   WKWebView *v = [[WKWebView alloc] initWithFrame:self.view.bounds configuration:c]; v.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight; v.navigationDelegate = self; v.UIDelegate = self; v.opaque = NO; v.backgroundColor = self.view.backgroundColor; v.scrollView.backgroundColor = self.view.backgroundColor;
   v.scrollView.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever; v.allowsBackForwardNavigationGestures = !own; [self.view addSubview:v]; return v;

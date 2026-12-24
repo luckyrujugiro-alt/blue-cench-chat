@@ -18,6 +18,12 @@ Messages, groups, voice notes, voice and video calls, photos, videos, stories an
 
 The Windows and Linux apps contain the whole server. Other people on your Wi-Fi can use it from their phones and computers while the app is open.
 
+## New in version 4.5
+
+- Email through Resend (`RESEND_API_KEY`, `MAIL_FROM`), which also works on free hosts that block mail ports.
+- Call relay through Open Relay (`METERED_APP`, `METERED_KEY`), 20 GB a month for free.
+- Dashboard, Server: test buttons that send a real email and ask the relay for a real address.
+
 ## New in version 4.4
 
 - Cench Pro page with a member card, a place to try styles on, plans, a free trial, gifts and payment history.

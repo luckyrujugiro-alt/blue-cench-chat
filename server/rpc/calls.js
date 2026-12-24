@@ -1,5 +1,6 @@
 // Calls. The sound and picture go straight between the devices with WebRTC; this file only introduces them
 // to each other, rings, keeps the state and writes the call history.
+import { problem } from '../problems.js';
 import crypto from 'node:crypto';
 import { q, one, tx } from '../db.js';
 import { emit } from '../hub.js';
@@ -22,10 +23,20 @@ export function iceServers(uid) {
     } else list.push({ urls: turn, username: process.env.TURN_USER || '', credential: process.env.TURN_PASS || '' });
   }
   if (cf.list) list.push(...cf.list);
-  return { iceServers: list, relay: turn.length > 0 || !!process.env.CF_TURN_KEY_ID, ...(process.env.ICE_RELAY_ONLY ? { iceTransportPolicy: 'relay' } : {}) };
+  if (om.list) list.push(...om.list.filter((x) => /^turns?:/.test([x.urls].flat()[0])));
+  return { iceServers: list, relay: turn.length > 0 || !!process.env.CF_TURN_KEY_ID || !!(process.env.METERED_APP && process.env.METERED_KEY), ...(process.env.ICE_RELAY_ONLY ? { iceTransportPolicy: 'relay' } : {}) };
 }
 // Cloudflare Realtime TURN hands out short-lived passwords through its API. They are renewed every hour and last 8 hours.
 const cf = { list: null, at: 0 };
+// Open Relay (metered.ca), 20 GB a month for free. The key stays on the server; people only get the relay passwords.
+const om = { list: null, at: 0 };
+async function openRelay() {
+  const app = String(process.env.METERED_APP || '').trim().replace(/^https?:\/\//, '').replace(/\/.*$/, '').replace(/\.metered\.live$/, ''), key = String(process.env.METERED_KEY || '').trim(); if (!app || !key || Date.now() - om.at < 3600000) return;
+  try {
+    const r = await fetch(`${process.env.METERED_API || `https://${encodeURIComponent(app)}.metered.live`}/api/v1/turn/credentials?apiKey=${encodeURIComponent(key)}`, { signal: AbortSignal.timeout(6000) }), j = await r.json().catch(() => null);
+    if (!r.ok || !Array.isArray(j) || !j.length) throw new Error('answer ' + r.status); om.list = j; om.at = Date.now();
+  } catch (e) { await problem('server', 'The call relay did not answer: ' + e.message, 'open relay').catch(() => {}); }
+}
 async function cloudflareTurn() {
   if (!process.env.CF_TURN_KEY_ID || Date.now() - cf.at < 3600000) return;
   try {
@@ -66,7 +77,7 @@ async function check(id) { // ends the call when nobody is left to talk to
   if (!c.ringing) return finish(id, c.ck === 'dm' && ['declined', 'busy'].includes(c.other) ? c.other : 'missed');
 }
 export const methods = {
-  async ice(ctx) { await cloudflareTurn(); return iceServers(ctx.uid); },
+  async ice(ctx) { await Promise.all([cloudflareTurn(), openRelay()]); return iceServers(ctx.uid); },
   async startCall(ctx, a) {
     await limit('call:' + ctx.uid, 30, 600000, 'Too many calls. Please wait a few minutes.');
     const c = await member(ctx, a.convId || (await dmWith(ctx, a.userId))), kind = a.kind === 'video' ? 'video' : 'audio';

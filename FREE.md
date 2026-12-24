@@ -18,6 +18,8 @@ Big files sent with "any size" go from one device to the other, so they do not u
 4. **Your name:** in Render open the service, **Settings**, **Custom Domains**, add `bluecench.mrshopkicks.com`. In Netlify, DNS of mrshopkicks.com, add one CNAME record: name `bluecench`, value the `....onrender.com` address Render shows. Then in Render, **Environment**, add `PUBLIC_URL` = `https://bluecench.mrshopkicks.com`. Leave the records of the shop alone.
 5. **Founder:** open the address and sign up with SETUP_CODE from Render's **Environment** page, before you share the address.
 
+**Email and far calls for free.** Resend: add the domain `bluecench.mrshopkicks.com`, copy its records to Netlify, make a sending key, then in Render, Environment, set `RESEND_API_KEY` and `MAIL_FROM` = `Blue Cench <no-reply@bluecench.mrshopkicks.com>`. Open Relay (metered.ca): sign up, then set `METERED_APP` (your app name) and `METERED_KEY` (the API key). Test both in Dashboard, Server. Without Cloudflare you do not need the CF_TURN boxes.
+
 Moving accounts from your computer: download a full backup (Dashboard, Server), then with Node 20 or newer in this folder, on an online server that has no accounts yet:
 `DATABASE_URL="the Neon string" MEDIA_STORE=db node server/restore.js my.bcbackup`
 

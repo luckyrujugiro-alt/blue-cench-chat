@@ -4,7 +4,7 @@ import { q, one, dbKind, setting, setSetting } from '../db.js';
 import { problem } from '../problems.js';
 import { lockWith } from '../backup.js';
 import { connections, redisOn, emit } from '../hub.js';
-import { mailOn } from '../mail.js';
+import { mailOn, sendMail } from '../mail.js';
 import { AppError, notFound, forbidden, bad, rid, clean, limit, likeEsc, DAY, secret, checkPassword } from '../util.js';
 import { CARD, REL, NOBLOCK, audit, notify } from './shared.js';
 import * as account from './account.js';
@@ -54,6 +54,13 @@ const admin = {
   async adminHealth(ctx) {
     staff(ctx, true); const disk = await fs.promises.statfs(process.env.DATA_DIR || '.').catch(() => null);
     return { problems: await q('select * from problems order by last desc limit 50'), disk: disk && { free: disk.bavail * disk.bsize, all: disk.blocks * disk.bsize }, load: os.loadavg()[0] / os.cpus().length, node: process.version, address: process.env.PUBLIC_URL || '', online: !!process.env.PUBLIC_URL, email: mailOn(), contact: !!process.env.CONTACT_EMAIL, relay: calls.iceServers('x').relay };
+  },
+  // A real email to the owner, so they can see that it arrives.
+  async testMail(ctx, a) {
+    staff(ctx, true); await limit('testmail:' + ctx.uid, 6, 3600000); const to = clean(a.to, 200, true) || ctx.user.email; if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(to || '')) throw bad('Write an email address.');
+    if (!mailOn()) throw bad('Email is not set up yet.');
+    try { await sendMail(to, 'Blue Cench email works', `Hello ${ctx.user.name},\n\nThis is a test from your Blue Cench server. People can now reset their password by email.`); } catch (e) { throw bad('It was not sent: ' + e.message); }
+    return { to };
   },
   // What is happening this moment. The dashboard asks every few seconds while the Server page is open.
   async adminLive(ctx) {

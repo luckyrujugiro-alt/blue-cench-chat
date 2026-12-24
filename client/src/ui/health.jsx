@@ -2,7 +2,7 @@
 import { useState, useEffect } from 'preact/hooks';
 import { I } from '../lib/icons.jsx';
 import { api } from '../api.js';
-import { useLoad, toast, openOverlay } from '../state.js';
+import { app, useLoad, toast, openOverlay } from '../state.js';
 import { cx, Spinner, ErrorBox } from './common.jsx';
 import { Dialog } from './overlays.jsx';
 import { timeAgo, plural } from '../lib/format.js';
@@ -23,16 +23,36 @@ function Live({ d }) {
     <div class={cx('srv-f', lost && 'stop')}>{part('users', 'People', n('devices'), l?.devices === 1 ? 'device connected' : 'devices connected')}<i class="srv-l" />{part('bolt', 'App', l ? Math.round(l.memory / 1e6) + ' MB' : '', 'memory in use')}<i class="srv-l" />{part('file', 'Database', l ? l.db + ' ms' : '', l?.database === 'PostgreSQL server' ? 'PostgreSQL answers' : 'built in, answers')}<i class="srv-l" />{part('phone', 'Call relay', d.relay ? 'On' : 'Off', d.relay ? n('calls') + (l?.calls === 1 ? ' call now' : ' calls now') : 'calls may fail far away', d.relay)}</div>
     <div class="srv-g"><span><b>{n('perMinute')}</b> messages in the last minute</span><svg viewBox="0 0 300 60" preserveAspectRatio="none" aria-hidden="true">{pts.length > 1 && <><polygon points={`0,60 ${pts.join(' ')} ${((past.length - 1) / 39) * 300},60`} /><polyline points={pts.join(' ')} /></>}</svg></div></section>;
 }
+// Asks the relay for a real address, the same way a call does. Only a working relay gives one.
+async function tryRelay() {
+  const { iceServers } = await api.ice(), pc = new RTCPeerConnection({ iceServers, iceTransportPolicy: 'relay' }), t = performance.now();
+  try {
+    return await new Promise((ok, no) => {
+      const stop = setTimeout(() => no(new Error('The relay did not answer in 12 seconds.')), 12000);
+      pc.onicecandidate = (e) => { if (e.candidate && / typ relay /.test(e.candidate.candidate)) { clearTimeout(stop); ok(Math.round(performance.now() - t)); } else if (!e.candidate) { clearTimeout(stop); no(new Error('The relay refused. Check the app name and the key.')); } };
+      pc.createDataChannel('x'); pc.createOffer().then((o) => pc.setLocalDescription(o)).catch(no);
+    });
+  } finally { pc.close(); }
+}
+function Tests({ d, done }) {
+  const [to, setTo] = useState(app.me.email || ''), [s, setS] = useState({});
+  const go = async (k, f) => { setS((o) => ({ ...o, [k]: { wait: true } })); try { const m = await f(); setS((o) => ({ ...o, [k]: { ok: true, m } })); } catch (e) { setS((o) => ({ ...o, [k]: { m: e.message } })); } done(); };
+  const say = (k) => s[k] && !s[k].wait && <p class={cx('tst', s[k].ok && 'ok')} role="status"><I n={s[k].ok ? 'check' : 'info'} s={16} /> {s[k].m}</p>;
+  return <section class="card set"><h2>Try it now</h2>
+    <div class="tst-r"><span><b>Call relay</b><small>Checks that far-away calls have a way through.</small></span><button type="button" class="btn ghost" disabled={!d.relay || s.relay?.wait} onClick={() => go('relay', async () => 'The relay works. It answered in ' + (await tryRelay()) + ' ms.')}>{s.relay?.wait ? 'Testing' : 'Test the relay'}</button></div>{say('relay')}
+    <form class="tst-r" onSubmit={(e) => { e.preventDefault(); go('mail', async () => 'Sent to ' + (await api.testMail({ to })).to + '. Look in the inbox, and in Spam.'); }}><label><b>Email</b><input class="fld" type="email" placeholder="you@example.com" aria-label="Send a test email to" value={to} onInput={(e) => setTo(e.target.value)} /></label><button type="submit" class="btn ghost" disabled={!d.email || s.mail?.wait}>{s.mail?.wait ? 'Sending' : 'Send a test email'}</button></form>{say('mail')}</section>;
+}
 export function Health() {
   const H = useLoad(() => api.adminHealth(), []), d = H.data; if (H.error) return <ErrorBox error={H.error} retry={H.reload} />; if (!d) return <Spinner />;
   const row = (ok, l, yes, no) => <div class="hl" key={l}><i class={cx(ok && 'ok')}><I n={ok ? 'check' : 'info'} s={16} sw={2.6} /></i><span><b>{l}</b><small>{ok ? yes : no}</small></span></div>;
   return <><Live d={d} /><section class="card set"><h2>Checklist</h2>
     {row(d.online, 'Online address', d.address, 'Runs on this computer only. People far away cannot reach it when the computer is off.')}
-    {row(d.relay, 'Calls between different networks', 'The call relay is on.', 'No relay. Calls between some mobile networks will not connect.')}
-    {row(d.email, 'Email', 'Password reset by email works.', 'Not set up. People reset passwords with their recovery codes.')}
+    {row(d.relay, 'Calls between different networks', 'A call relay is set up. Test it below.', 'No relay. Calls between some mobile networks will not connect.')}
+    {row(d.email, 'Email', 'Set up. Send yourself a test below.', 'Not set up. People reset passwords with their recovery codes.')}
     {row(d.contact, 'Contact address', 'Shown on the Contact page.', 'Missing. The Contact and Privacy pages need it.')}
     {d.disk && row(d.disk.free > d.disk.all * 0.1, 'Disk space', gb(d.disk.free) + ' free of ' + gb(d.disk.all), 'Almost full: ' + gb(d.disk.free) + ' free of ' + gb(d.disk.all))}
     {row(d.load < 0.9, 'Processor', Math.round(d.load * 100) + '% busy', 'Very busy: ' + Math.round(d.load * 100) + '%')}</section>
+    <Tests d={d} done={H.reload} />
     <section class="card set"><h2>Backup</h2><p class="muted">Keep a copy on your own computer too, not only on the server.</p><button type="button" class="btn primary" onClick={backup}><I n="download" s={18} /> Download a full backup</button></section>
     <section class="card set"><div class="row-h"><h2>Problems</h2>{d.problems.length > 0 && <button type="button" class="btn ghost sm" onClick={() => api.clearProblems().then(H.reload, (e) => toast(e.message, 'error'))}>Clear the list</button>}</div>{!d.problems.length ? <p class="muted">Nothing went wrong in the last 30 days.</p> : d.problems.map((p) => <details class="prb" key={p.id}><summary><b>{p.message}</b><small class="muted">{p.side === 'app' ? 'In the app' : 'On the server'}, {plural(p.n, 'time')}, last {timeAgo(p.last)}</small></summary><pre>{p.detail}</pre></details>)}</section></>;
 }
