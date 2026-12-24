@@ -65,3 +65,7 @@
 ## Added in 4.3
 
 Tested here: disk wiped at restart (accounts and a 1.7 MB photo came back, also when three people asked at once), storage limit, backup and move with the photo, 19 of 19 server tests with files in the database, 19 of 19 with the normal set-up. Not tested: the real Render, Neon and Cloudflare accounts.
+
+## Added in 4.4
+
+Tested here: every Pro rule on the server (20 of 20 server tests, on PostgreSQL and built-in), three people in a browser (owner sets a price, trial, wearing styles, a friend sees them, gift, payment confirmed), phone and computer sizes, light and dark, the message before Pro ends, backup and move, free-host start. Not tested: a real mobile money payment, which happens outside the app. The MTN and Airtel codes come from published Rwandan sources and were checked letter by letter, but no real payment was made.

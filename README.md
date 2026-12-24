@@ -18,6 +18,15 @@ Messages, groups, voice notes, voice and video calls, photos, videos, stories an
 
 The Windows and Linux apps contain the whole server. Other people on your Wi-Fi can use it from their phones and computers while the app is open.
 
+## New in version 4.4
+
+- Cench Pro page with a member card, a place to try styles on, plans, a free trial, gifts and payment history.
+- Pro styles that friends see: 8 frames, 6 names, 8 message styles, 6 profiles, 8 badges. They hide by themselves when Pro ends.
+- With Pro: stories up to 3 days, 7 days to fix a message, a 400 letter bio, 6 links, files four times as big, 10 wallpapers.
+- The owner sets the price, discounts and trial in Dashboard, Pro, and confirms each payment. No money goes through the app.
+- Paying by phone in Rwanda: one press opens the right MTN MoMo or Airtel Money code with the owner's number and the price. On a computer there is a QR code.
+- Fixed: the app now follows the file limits of the server it is connected to.
+
 ## New in version 4.3
 
 - Runs on free hosting: Render, Neon and Cloudflare. See [FREE.md](FREE.md).

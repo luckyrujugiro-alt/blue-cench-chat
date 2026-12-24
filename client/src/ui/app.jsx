@@ -7,7 +7,7 @@ import { Rail, askOnce } from './dash.jsx';
 import { Scene, Festive } from './fx.jsx';
 import { GiftShow } from './gifts.jsx';
 import { StoriesBar, StoriesPage } from './storybar.jsx';
-import { ProPage, ProCard } from './pro.jsx';
+import { ProPage, ProCard, ProWatch } from './pro.jsx';
 import { Studio } from './studio.jsx';
 import { KeptPage, FxShow } from './tools.jsx';
 import './cards.jsx';
@@ -212,7 +212,7 @@ export function Shell() {
   }
   return (
     <div class={cx('shell', modal && 'is-modal', ((name === 'messages' && under.id) || (name === 'nearby' && app.nbOpen)) && 'in-chat')}>
-      <GradientDefs /><Scene /><Festive /><GiftShow /><FxShow />
+      <GradientDefs /><Scene /><Festive /><ProWatch /><GiftShow /><FxShow />
       <nav class="side" aria-label="Main">
         <a class="brand-c" href="#/" onClick={homeTap} aria-label="Blue Cench home"><Mark size={58} glow /><span class="brand-t"><b>Cench <Verified k={true} /></b><small>Connect Beyond The Internet</small></span></a>
         <div class="side-n">

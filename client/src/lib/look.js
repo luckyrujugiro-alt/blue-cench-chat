@@ -13,6 +13,16 @@ export const MOVES = { full: 'Lively', calm: 'Calm', off: 'Still' };
 export const FRAMES = { gold: 'Gold', neon: 'Neon', fire: 'Fire', ice: 'Ice', rainbow: 'Rainbow', rose: 'Rose', forest: 'Forest', crown: 'Crown', pulse: 'Pulse', dots: 'Dots', imigongo: 'Imigongo', galaxy: 'Galaxy', silver: 'Silver', snow: 'Snow' };
 export const NAMES = { gold: 'Gold', neon: 'Neon', fire: 'Fire', ice: 'Ice', rainbow: 'Rainbow', glow: 'Glow', royal: 'Royal', mint: 'Mint', sunset: 'Sunset', shine: 'Shine' };
 export const PAGES = { ocean: 'Ocean', violet: 'Violet', ember: 'Ember', forest: 'Forest', gold: 'Gold', rose: 'Rose', night: 'Night', aurora: 'Aurora' };
+// These come with Cench Pro. Friends see them too.
+export const PRO_DECO = {
+  frame: { aurora: 'Aurora', bolt: 'Lightning', holo: 'Hologram', orbit: 'Orbit', lava: 'Lava', petal: 'Petals', tide: 'Tide', royalty: 'Royal' },
+  name: { holo: 'Hologram', lava: 'Lava', aurora: 'Aurora', electric: 'Electric', liquid: 'Liquid gold', starlight: 'Starlight' },
+  bub: { gold: 'Gold', plasma: 'Plasma', emerald: 'Emerald', sunset: 'Sunset', ice: 'Ice', ember: 'Ember', galaxy: 'Galaxy', rose: 'Rose' },
+  badge: { crown: 'Crown', star: 'Star', bolt: 'Bolt', heart: 'Heart', spark: 'Spark', moon: 'Moon', sun: 'Sun', shield: 'Shield' },
+  page: { nebula: 'Nebula', holo: 'Hologram', magma: 'Magma', tide: 'Tide', emerald: 'Emerald', royal: 'Royal' },
+};
+// What a person shows now. Pro styles are hidden when their Pro has ended.
+export function worn(u, k) { const v = u?.deco?.[k]; return !v || ((k === 'badge' || k === 'bub' || Object.hasOwn(PRO_DECO[k] || {}, v)) && !u.pro) ? '' : v; }
 export const DEF = { shade: 'blue', scene: 'flow', bub: 'glass', face: 'circle', rad: 'normal', size: 'm', space: 'normal', tick: 'check', typ: 'face', btn: 'fill', move: 'full', font: 'figtree', wall: 'w10' };
 export const LOOKS = {
   cench: ['Cench', {}], kigali: ['Kigali night', { shade: 'gold', scene: 'hills', bub: 'soft', wall: 'w13' }], imigongo: ['Imigongo', { shade: 'coffee', scene: 'imigongo', bub: 'cut', wall: 'w14', face: 'square', rad: 'small' }],
@@ -28,7 +38,7 @@ const mix = (h, to, p) => '#' + [1, 3, 5].map((i) => Math.round(parseInt(h.slice
 // White words must stay readable on any colour a person picks, so a pale colour is made darker where words sit on it.
 export function shadeOf(v) { if (SHADES[v]) return SHADES[v].slice(1); if (!/^#[0-9a-f]{6}$/i.test(v)) return SHADES.blue.slice(1); let k = v, k2 = v, i = 0; while (onWhite(k) < 4.6 && i++ < 30) k = mix(k, '#000000', 0.08); i = 0; while (lum(k2) < 0.32 && i++ < 30) k2 = mix(k2, '#ffffff', 0.1); return [k, k2]; }
 const KEYS = Object.keys(DEF), OK = { shade: SHADES, scene: SCENES, bub: BUBS, face: FACES, rad: RADII, size: SIZES, space: SPACES, tick: TICKS, typ: TYPES, btn: BTNS, move: MOVES };
-export const valid = (k, v) => (k === 'font' ? /^[a-z]{3,12}$/.test(v) : k === 'wall' ? /^(w[1-9]|w1[0-9])$/.test(v) : k === 'shade' && /^#[0-9a-f]{6}$/i.test(v) ? true : !!OK[k] && Object.hasOwn(OK[k], v));
+export const valid = (k, v) => (k === 'font' ? /^[a-z]{3,12}$/.test(v) : k === 'wall' ? /^w([1-9]|[12][0-9])$/.test(v) : k === 'shade' && /^#[0-9a-f]{6}$/i.test(v) ? true : !!OK[k] && Object.hasOwn(OK[k], v));
 export const toCode = (o) => 'CENCH-' + KEYS.map((k, n) => (o[k] !== DEF[k] ? String.fromCharCode(97 + n) + o[k].replace('#', '_') : '')).filter(Boolean).join('.');
 export function fromCode(s) { const m = /CENCH-([\w.]*)/i.exec(String(s).trim()); if (!m) return null; const o = {}; for (const p of m[1].split('.').filter(Boolean)) { const k = KEYS[p.charCodeAt(0) - 97], v = p.slice(1).replace('_', '#'); if (k && valid(k, v)) o[k] = v; } return o; }
 export const between = (a, b) => mix(a, b, 0.12);

@@ -2,7 +2,8 @@ import { useState } from 'preact/hooks';
 import { I } from '../lib/icons.jsx';
 import { api } from '../api.js';
 import { app, bus, useBus, useLoad, useInfinite, open, go, toast } from '../state.js';
-import { cx, Img, nm, Mood, Avatar, Verified, Spinner, Empty, ErrorBox, FollowButton, copyText } from './common.jsx';
+import { worn } from '../lib/look.js';
+import { cx, Img, nm, ProTag, Mood, Avatar, Verified, Spinner, Empty, ErrorBox, FollowButton, copyText } from './common.jsx';
 import { actionSheet, confirmBox } from './overlays.jsx';
 import { PostGrid } from './explore.jsx';
 import { ProductGrid, Contact } from './business.jsx';
@@ -62,7 +63,7 @@ function ProfileBody({ u, reload }) {
   const showStories = () => open('stories', { userId: u.id });
   return (
     <div class="prof">
-      <div class={cx('cover', !u.cover && 'none', u.deco?.page && 'pg-c pc-' + u.deco.page)}>{u.cover && <Img id={u.cover} alt="" />}{self && <a class="ibtn cover-b" href="#/settings" aria-label="Change cover photo"><I n="camera" s={18} /></a>}</div>
+      <div class={cx('cover', !u.cover && 'none', worn(u, 'page') && 'pg-c pc-' + worn(u, 'page'))}>{u.cover && <Img id={u.cover} alt="" />}{self && <a class="ibtn cover-b" href="#/settings" aria-label="Change cover photo"><I n="camera" s={18} /></a>}</div>
       <header class="prof-h">
         <div class="prof-av">
           {u.ring > 0 ? (
@@ -74,7 +75,7 @@ function ProfileBody({ u, reload }) {
         </div>
         <div class="prof-main">
           <div class="prof-row">
-            <h1 class="prof-un"><span class={nm(u)}>{u.name}</span>{u.verified && <Verified k={u.verified} />}{u.pro && <I n="crown" s={18} class="pro-n" />}{u.founder && <span class="fndr"><I n="star" s={13} fill /> Founder</span>}<small>@{u.username}</small></h1>
+            <h1 class="prof-un"><span class={nm(u)}>{u.name}</span>{u.verified && <Verified k={u.verified} />}<ProTag u={u} s={18} />{u.founder && <span class="fndr"><I n="star" s={13} fill /> Founder</span>}<small>@{u.username}</small></h1>
             <div class="prof-btns">
               {self ? (
                 <>
@@ -106,6 +107,7 @@ function ProfileBody({ u, reload }) {
             {u.followedBy && !self && <span class="chip">Follows you</span>}
             {u.mutual && u.mutual.length > 0 && <p class="muted small">Followed by {u.mutual.map((m, i) => <>{i > 0 && ', '}<a class="uname" href={'#/u/' + m.username}>{m.username}</a></>)}{u.mutualCount > u.mutual.length && ' and ' + (u.mutualCount - u.mutual.length) + ' more'}</p>}
             {u.bio && <p><Rich text={u.bio} /></p>}
+            {u.links?.length > 0 && <div class="plinks">{u.links.map((l) => <a key={l.u} href={l.u} target="_blank" rel="noopener noreferrer nofollow"><I n="link" s={15} />{l.t}</a>)}</div>}
             {u.visible && <Contact b={u.biz && { ...u.biz, category: '' }} />}
             {u.badges?.length > 0 && <div class="medal-row">{u.badges.map((k) => <a key={k} href={self ? '#/rewards' : undefined} title={BADGE_NAME[k]} aria-label={'Badge: ' + BADGE_NAME[k]}><Badge k={k} s={15} /></a>)}</div>}
           </div>

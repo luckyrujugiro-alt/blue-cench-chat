@@ -4,6 +4,7 @@ import { emit } from '../hub.js';
 import { bad, notFound, forbidden, rid, clean, likeEsc, limit, DAY } from '../util.js';
 import { CARD, VIS, NOBLOCK, audit, notify, isPro, MUSIC } from './shared.js';
 import { picture } from './posts.js';
+import { capsOf } from '../media.js';
 
 const today = () => Math.floor(Date.now() / DAY);
 const url = (s, what) => { s = clean(s, 200, true); if (s && !/^https?:\/\/[^\s]+$/i.test(s)) throw bad(`The ${what} must start with http:// or https://`); return s; };
@@ -38,14 +39,22 @@ export async function giveTick(ctx, uid, on, gold) {
   if (ctx) await audit(ctx, (on ? 'Gave' : 'Removed') + (gold ? ' the golden tick' : ' the blue tick'), '@' + old.username);
   emit(uid, { t: 'me' });
 }
-const PRO = () => setting('pro', () => ({ on: false, price: 0, currency: 'RWF', how: '' }));
-const addPro = async (uid, months) => { const t = Date.now(); await q('update users set pro_until = greatest(pro_until, $2) + $3 where id = $1', [uid, t, months * 30 * DAY]); await notify(uid, null, 'pro', { text: months === 1 ? '1 month' : months + ' months', link: '#/pro', key: 'pro:' + uid + ':' + t }); emit(uid, { t: 'me' }); };
+const PRO = async () => ({ save3: 0, save12: 0, trial: 0, phone: '', payName: '', ...(await setting('pro', () => ({ on: false, price: 0, currency: 'RWF', how: '' }))) });
+const cents = (c) => (c === 'RWF' ? 1 : 100); // there are no parts of a franc
+export const proPrice = (p, m) => Math.round(p.price * m * (1 - (m === 12 ? p.save12 : m === 3 ? p.save3 : 0) / 100) * cents(p.currency)) / cents(p.currency);
+const addPro = async (uid, days, text) => { const t = Date.now(); await q('update users set pro_until = greatest(pro_until, $2) + $3 where id = $1', [uid, t, days * DAY]); await notify(uid, null, 'pro', { text, link: '#/pro', key: 'pro:' + uid + ':' + t }); emit(uid, { t: 'me' }); };
+const months = (n) => (n === 1 ? '1 month' : n + ' months');
+// Tells people once, three days before their Pro ends.
+export async function proEnding() {
+  const t = Date.now();
+  for (const u of await q(`select id, pro_until from users where role <> 'founder' and pro_until between $1 and $1 + (case when pro_trial > 0 and pro_until <= pro_trial + $3 then 1 else 3 end) * $2::bigint and not exists (select 1 from notifs n where n.id = 'proend:' || users.id || ':' || pro_until) limit 200`, [t, DAY, 15 * DAY])) await notify(u.id, null, 'pro', { text: 'ends', link: '#/pro', key: 'proend:' + u.id + ':' + u.pro_until });
+}
 export const GIFTS = ['rose', 'heart', 'cake', 'drum', 'coffee', 'star', 'rocket', 'diamond', 'crown', 'present', 'tree', 'lion'];
 export async function giftFor(ctx, to, key) { // gifts are free animations; the owner can also gift the tick and Pro
   if (GIFTS.includes(key)) return key;
   if (!['tick', 'pro'].includes(key) || ctx.user.role !== 'founder') throw bad('Choose a gift.');
   if (!to) throw bad('Send this gift in a chat with one person.');
-  if (key === 'tick') await giveTick(ctx, to, true, false); else { await addPro(to, 1); await audit(ctx, 'Gifted 1 month of Pro', to); }
+  if (key === 'tick') await giveTick(ctx, to, true, false); else { await addPro(to, 30, months(1) + ', a gift from the owner'); await audit(ctx, 'Gifted 1 month of Pro', to); }
   return key;
 }
 export const badgesOf = async (uid) => (await q('select key from awards where user_id = $1 order by at', [uid])).map((x) => x.key);
@@ -67,22 +76,40 @@ export const methods = {
     return { ok: true };
   },
   // ---------- Cench Pro. Payments happen between the person and the owner; the app only records what the owner confirms ----------
-  async pro(ctx) { const p = await PRO(), w = await one(`select months, amount::float amount, currency, at from pro_requests where user_id = $1 and status = 'waiting'`, [ctx.uid]); return { ...p, how: p.on ? p.how : '', active: isPro(ctx.user), until: Number(ctx.user.pro_until), waiting: w }; },
+  async pro(ctx) {
+    const p = await PRO(), me = ctx.user, owner = me.role === 'founder', mine = await q(`select r.id, r.months, r.amount::float amount, r.currency, r.status, r.at, f.username "for" from pro_requests r left join users f on f.id = r.for_id where r.user_id = $1 order by r.at desc limit 12`, [ctx.uid]);
+    return { ...p, how: p.on || owner ? p.how : '', phone: p.on || owner ? p.phone : '', payName: p.on || owner ? p.payName : '', plans: [1, 3, 12].map((m) => ({ months: m, price: proPrice(p, m), full: p.price * m, save: m === 12 ? p.save12 : m === 3 ? p.save3 : 0 })), caps: { free: capsOf(false), pro: capsOf(true) },
+      active: isPro(me), onTrial: Number(me.pro_trial) > 0 && Number(me.pro_until) <= Number(me.pro_trial) + 15 * DAY, owner, until: Number(me.pro_until), num: me.num, trial: p.trial, canTry: p.on && p.trial > 0 && !Number(me.pro_trial) && !Number(me.pro_until) && !owner, waiting: mine.find((x) => x.status === 'waiting') || null, history: mine };
+  },
   async setPro(ctx, a) {
-    boss(ctx); const p = { on: !!a.on, price: Math.min(1e8, Math.max(0, Math.round((Number(a.price) || 0) * 100) / 100)), currency: clean(a.currency, 8, true).toUpperCase().replace(/[^A-Z]/g, '') || 'RWF', how: clean(a.how, 400) };
-    if (p.on && (!p.price || !p.how)) throw bad('Enter a price and how people pay you.');
+    boss(ctx); const n = (v, max) => Math.min(max, Math.max(0, Math.round(Number(v) || 0)));
+    const p = { on: !!a.on, price: Math.min(1e8, Math.max(0, Math.round((Number(a.price) || 0) * 100) / 100)), currency: clean(a.currency, 8, true).toUpperCase().replace(/[^A-Z]/g, '') || 'RWF', how: clean(a.how, 400), save3: n(a.save3, 80), save12: n(a.save12, 80), trial: n(a.trial, 14) };
+    p.phone = String(a.phone || '').replace(/[\s-]/g, '').replace(/^\+?250(?=7)/, '0'); p.payName = clean(a.payName, 60, true);
+    if (p.phone && !/^07[2389]\d{7}$/.test(p.phone)) throw bad('Enter a Rwandan mobile money number, like 078 000 0000.');
+    if (p.phone && p.currency !== 'RWF') throw bad('Paying by phone works with RWF.');
+    if (p.on && (!p.price || (!p.how && !p.phone))) throw bad('Enter a price and how people pay you.');
     await PRO(); await setSetting('pro', p); await audit(ctx, p.on ? 'Pro is open' : 'Pro is closed', p.price + ' ' + p.currency); return p;
   },
+  async tryPro(ctx) {
+    const p = await PRO(); if (!p.on || !p.trial) throw bad('There is no free trial now.');
+    const r = await one(`update users set pro_trial = $2 where id = $1 and pro_trial = 0 and pro_until = 0 and role <> 'founder' returning id`, [ctx.uid, Date.now()]); if (!r) throw forbidden('You already had Pro on this account.');
+    await addPro(ctx.uid, p.trial, 'A free trial of ' + (p.trial === 1 ? '1 day' : p.trial + ' days')); return { ok: true };
+  },
   async askPro(ctx, a) {
-    const p = await PRO(), months = [1, 3, 12].includes(a.months) ? a.months : 1; if (!p.on) throw bad('Pro is not open yet.');
+    const p = await PRO(), m = [1, 3, 12].includes(a.months) ? a.months : 1; if (!p.on) throw bad('Pro is not open yet.');
+    let to = null; if (a.username) { to = await one(`select u.id, u.role from users u where u.username = $2 and not u.banned and ${NOBLOCK('u', '$1')}`, [ctx.uid, clean(a.username, 40, true).toLowerCase().replace(/^@/, '')]); if (!to) throw notFound('This account does not exist.'); if (to.role === 'founder') throw bad('The owner already has Pro.'); if (to.id === ctx.uid) to = null; }
     await limit('pro:' + ctx.uid, 6, 3600000); await q(`delete from pro_requests where user_id = $1 and status = 'waiting'`, [ctx.uid]);
-    await q('insert into pro_requests (id, user_id, months, amount, currency, note, at) values ($1,$2,$3,$4,$5,$6,$7)', [rid(), ctx.uid, months, p.price * months, p.currency, clean(a.note, 120, true), Date.now()]);
+    await q('insert into pro_requests (id, user_id, months, amount, currency, note, at, for_id) values ($1,$2,$3,$4,$5,$6,$7,$8)', [rid(), ctx.uid, m, proPrice(p, m), p.currency, clean(a.note, 120, true), Date.now(), to?.id || null]);
     emit((await q(`select id from users where role = 'founder'`)).map((u) => u.id), { t: 'newuser' }); return { ok: true };
   },
-  async proQueue(ctx) { boss(ctx); return { items: await q(`select r.id, r.months, r.amount::float amount, r.currency, r.note, r.status, r.at, ${CARD('u')} "user" from pro_requests r join users u on u.id = r.user_id order by (r.status = 'waiting') desc, r.at desc limit 100`) }; },
+  async stopAskPro(ctx) { await q(`delete from pro_requests where user_id = $1 and status = 'waiting'`, [ctx.uid]); return { ok: true }; },
+  async proQueue(ctx) { boss(ctx); return { items: await q(`select r.id, r.months, r.amount::float amount, r.currency, r.note, r.status, r.at, u.num, f.username "for", ${CARD('u')} "user" from pro_requests r join users u on u.id = r.user_id left join users f on f.id = r.for_id order by (r.status = 'waiting') desc, r.at desc limit 100`) }; },
   async settlePro(ctx, a) {
     boss(ctx); const r = await one(`update pro_requests set status = $2, done_at = $3 where id = $1 and status = 'waiting' returning *`, [String(a.id), a.ok ? 'paid' : 'declined', Date.now()]); if (!r) throw notFound();
-    if (a.ok) await addPro(r.user_id, r.months); await audit(ctx, a.ok ? 'Confirmed a Pro payment' : 'Declined a Pro request', r.amount + ' ' + r.currency); return { ok: true };
+    const by = r.for_id && (await one('select name from users where id = $1', [r.user_id]));
+    if (a.ok) { await addPro(r.for_id || r.user_id, r.months * 30, months(r.months) + (by ? ', a gift from ' + by.name : '')); if (by) emit(r.user_id, { t: 'me' }); }
+    else { await notify(r.user_id, null, 'pro', { text: 'declined', link: '#/pro', key: 'prono:' + r.id }); emit(r.user_id, { t: 'me' }); }
+    await audit(ctx, a.ok ? 'Confirmed a Pro payment' : 'Declined a Pro request', r.amount + ' ' + r.currency); return { ok: true };
   },
   // ---------- songs from the internet: the free 30 second previews of the iTunes catalogue ----------
   async songs(ctx, a) {

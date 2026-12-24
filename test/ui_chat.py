@@ -24,7 +24,7 @@ with sync_playwright() as p:
     def s4():
         menu(A, 'Yes, at 5!', 'Reply'); send(A, 'Great'); B.wait_for_selector('.bub-r:has-text("Yes, at 5!")')
         x = bub(B, 'Great'); x.hover(); x.locator('.bub-m').click(); B.click('.qr button >> nth=0'); A.wait_for_selector('.rx:has-text("❤️")')
-        menu(A, 'Great', 'Edit'); A.fill('.t-input', 'Great, see you'); A.press('.t-input', 'Enter'); B.wait_for_selector('.bub:has-text("Great, see you"):has-text("edited")')
+        menu(A, 'Great', 'Edit'); A.wait_for_selector('.t-quote:has-text("Edit message")'); A.fill('.t-input', 'Great, see you'); A.press('.t-input', 'Enter'); B.wait_for_selector('.bub:has-text("Great, see you"):has-text("edited")')
         b = B.locator('.bub.mine', has_text='Yes, at 5!').first; b.hover(); b.locator('.bub-m').click(); B.click('.sheet-i:has-text("Pin")'); A.wait_for_selector('.t-pin:has-text("Yes, at 5!")')
         send(A, 'oops'); B.wait_for_selector('.bub:has-text("oops")'); menu(A, 'oops', 'Delete'); A.click('text=Unsend for everyone'); B.wait_for_selector('.bub-in.gone')
         A.click('[aria-label="Chat options"]'); A.click('text=Search in chat'); A.fill('.t-find input', 'lake'); A.wait_for_selector('.t-hits button'); A.click('[aria-label="Close search"]')

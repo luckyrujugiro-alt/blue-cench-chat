@@ -3,7 +3,9 @@ import { I } from '../lib/icons.jsx';
 import { api, wsSend, kv } from '../api.js';
 import { app, bus, useBus, useLoad, openOverlay, openers, open, toast, go, openPost } from '../state.js';
 import { queue, pendingFor, retryItem, dropItem, outbox } from '../outbox.js';
-import { cx, Img, Mark, Mood, nm, Avatar, StoryAvatar, Verified, Spinner, Empty, ErrorBox, useDebounced, copyText } from './common.jsx';
+import { worn } from '../lib/look.js';
+import { wallOf } from './walls.js';
+import { cx, Img, Mark, Mood, nm, ProTag, Avatar, StoryAvatar, Verified, Spinner, Empty, ErrorBox, useDebounced, copyText } from './common.jsx';
 import { Dialog, actionSheet, confirmBox } from './overlays.jsx';
 import { resizeImage } from '../lib/image.js';
 import { readVideo } from '../lib/video.js';
@@ -116,7 +118,7 @@ function ConvList({ C, N, active, start = '' }) {
         {items.map((c) => (
           <a key={c.id} class={cx('conv', active === c.id && 'on', c.unread > 0 && 'unread')} href={'#/messages/' + c.id} onContextMenu={(e) => { e.preventDefault(); convMenu(c); }}>
             <span class="pos"><Avatar user={convFace(c)} size={56} />{c.user?.online && <i class="on-dot" role="img" aria-label="Online" />}</span>
-            <span class="conv-t"><b><span class={nm(c.user)}>{convName(c)}</span>{c.user?.verified && <Verified k={c.user?.verified} />}{c.user?.pro && <I n="crown" s={14} class="pro-n" />}<Mood u={c.user} /></b><span class="conv-p">{typ[c.id] ? <em>typing...</em> : <>{c.mine && c.preview ? 'You: ' : c.by ? c.by + ': ' : ''}{plain(c.preview)}</>}</span></span>
+            <span class="conv-t"><b><span class={nm(c.user)}>{convName(c)}</span>{c.user?.verified && <Verified k={c.user?.verified} />}<ProTag u={c.user} s={14} /><Mood u={c.user} /></b><span class="conv-p">{typ[c.id] ? <em>typing...</em> : <>{c.mine && c.preview ? 'You: ' : c.by ? c.by + ': ' : ''}{plain(c.preview)}</>}</span></span>
             <span class="conv-r"><time>{timeAgo(c.lastAt)}</time><span class="conv-i">{c.muted && <I n="mute" s={14} />}{c.pinned && <I n="tack" s={14} />}{c.unread > 0 && <i class={cx('num', c.muted && 'dim')} aria-label={c.unread + ' unread'}>{c.unread > 99 ? '99+' : c.unread}</i>}</span></span>
           </a>
         ))}
@@ -171,7 +173,7 @@ function Bubble({ m, c, first, last, tick, act, jump, hot, reply }) {
   const press = { onDblClick: (e) => { if (!e.target.closest('button,a,input')) { getSelection()?.removeAllRanges(); heart(); } }, onContextMenu: (e) => { if (e.target.closest('a')) return; e.preventDefault(); menu(); }, onTouchStart: (e) => { timer.current = setTimeout(menu, 480); sw.current = { x: e.touches[0].clientX, y: e.touches[0].clientY, el: e.currentTarget }; }, onTouchEnd: () => { clearTimeout(timer.current); const s = sw.current; if (s) { s.el.style.transform = ''; if (s.d > 56) reply(m); } sw.current = null; }, onTouchMove: (e) => { clearTimeout(timer.current); const s = sw.current; if (!s) return; const dx = e.touches[0].clientX - s.x, dy = Math.abs(e.touches[0].clientY - s.y); if (!s.d && dy > 12) { sw.current = null; return; } if (dx > 14) { s.d = Math.min(80, dx); s.el.style.transform = `translateX(${s.d * 0.7}px)`; } } };
   if (m.deleted) return <div class={cx('bub', mine ? 'mine' : 'theirs')}>{!mine && <span class="bub-av" />}<div class="bub-in gone"><I n="slash" s={14} /> Message deleted</div></div>;
   return (
-    <div class={cx('bub', mine ? 'mine' : 'theirs', RICH.has(m.kind) && 'rich', m.kind === 'sticker' && 'bare', m.temp && 'temp', m.failed && 'fail', m.data?.ann && 'is-ann', m.kind === 'card' && 'is-card', m.data?.fx && 'fx-' + m.data.fx, first && 'first', last && 'last', hot && 'hot')} id={'m' + m.id}>
+    <div class={cx('bub', mine ? 'mine' : 'theirs', RICH.has(m.kind) && 'rich', m.kind === 'sticker' && 'bare', m.temp && 'temp', m.failed && 'fail', m.data?.ann && 'is-ann', m.kind === 'card' && 'is-card', m.data?.fx && 'fx-' + m.data.fx, worn(mine ? app.me : m.from, 'bub') && 'pbub pb-' + worn(mine ? app.me : m.from, 'bub'), first && 'first', last && 'last', hot && 'hot')} id={'m' + m.id}>
       {!mine && <span class="bub-av">{last && <Face u={m.from} />}</span>}
       <div class="bub-col">
         <div class="bub-in" {...(m.temp ? {} : press)}>
@@ -211,7 +213,7 @@ function messageMenu(m, c, { reply, edit }) {
           {m.text && m.data?.fx !== 'ink' && m.kind !== 'sticker' && it('Show very big', 'expand', () => bigText(plain(m.text)))}
           {m.text && m.data?.fx !== 'ink' && m.kind !== 'sticker' && canSpeak() && it('Read aloud', 'speaker', () => speak(m.text))}
           {!['gift', 'drop', 'card'].includes(m.kind) && !m.data?.once && it('Forward', 'forward', () => open('forward', m))}
-          {mine && ['text', 'image', 'video'].includes(m.kind) && Date.now() - m.at < 864e5 && it('Edit', 'edit', () => edit(m))}
+          {mine && ['text', 'image', 'video'].includes(m.kind) && Date.now() - m.at < (app.me.pro ? 7 : 1) * 864e5 && it('Edit', 'edit', () => edit(m))}
           {(c.kind === 'dm' || c.can.pin) && it(m.pinned ? 'Unpin' : 'Pin', 'tack', () => api.pinMessage({ id: m.id, on: !m.pinned }).catch(err))}
           {m.data?.media && !m.data.once && it('Save to this device', 'download', () => { const a = document.createElement('a'); a.href = '/media/' + m.data.media.id + '?download'; a.download = ''; a.click(); })}
           {mine && c.kind === 'group' && it('Seen by', 'eye', () => seenBy(m, c))}
@@ -268,7 +270,7 @@ function Composer({ c, replyTo, clearReply, editing, clearEdit, jumpEnd }) {
   async function files(list) {
     const fs = [...list].slice(0, 10); if (!fs.length) return;
     setBusy(true); const one = once.current; once.current = false; if (one && fs.some((f) => !/^(image\/(?!svg|gif)|video\/(mp4|webm|quicktime))/.test(f.type))) { setBusy(false); return toast('Only photos and videos can be sent for one look.', 'error'); }
-    const cap = 1048576 * (app.me.pro ? 200 : 50), vcap = 1048576 * (app.me.pro ? 320 : 80);
+    const cap = app.me.caps?.file || 1e7, vcap = app.me.caps?.video || 1e7;
     for (const f of fs) try {
       // Too big for the server: it goes straight from this device to theirs.
       if (f.size > (/^video\//.test(f.type) ? vcap : /^image\/(?!svg|gif)/.test(f.type) ? 1e9 : cap) || (f.type === 'image/gif' && f.size > 15e6)) { await sendDrop(c, f, replyTo); clearReply(); jumpEnd(); continue; }
@@ -390,12 +392,12 @@ function Thread({ id }) {
   const status = !app.online ? 'Waiting for connection' : typing.length ? (group ? typing.map((t) => t.name.split(' ')[0]).join(', ') + ' typing' : 'typing') : group ? c.members.length + ' members' + (others.some((m) => m.online) ? ', ' + (others.filter((m) => m.online).length + 1) + ' online' : '') : seenLine(c, app.online);
   let day = '';
   return (
-    <section class={cx('m-thread', look.wall || pref('wall', 'w10'), look.shape && 'sh-' + look.shape)} style={look.accent ? { '--bub': look.accent } : undefined}>
+    <section class={cx('m-thread', wallOf(look.wall || pref('wall', 'w10'), app.me.pro), look.shape && 'sh-' + look.shape)} style={look.accent ? { '--bub': look.accent } : undefined}>
       <Wall id={id} /><span class="wmark" aria-hidden="true"><Mark size={300} flat /></span>
       <header class="t-head">
         <a class="ibtn back" href="#/messages" aria-label="Back to messages"><I n="left" /></a>
         {group ? <button type="button" class="av-btn" onClick={() => open('groupInfo', c)} aria-label="Group details"><Avatar user={convFace(c)} size={56} /></button> : <StoryAvatar user={c.user} size={56} ring={c.user.ring} />}
-        <button type="button" class="t-who" onClick={() => (group ? open('groupInfo', c) : c.user.id && go('#/u/' + c.user.username))}><b><span class={nm(c.user)}>{convName(c)}</span>{c.user?.verified && <Verified k={c.user?.verified} />}{c.user?.pro && <I n="crown" s={15} class="pro-n" />}<Mood u={c.user} />{c.timer > 0 && <I n="clock" s={15} class="tmr" />}</b><span class={cx('muted small', typing.length && 'typing', status === 'Online' && 'live')} aria-live="polite">{status}</span></button>
+        <button type="button" class="t-who" onClick={() => (group ? open('groupInfo', c) : c.user.id && go('#/u/' + c.user.username))}><b><span class={nm(c.user)}>{convName(c)}</span>{c.user?.verified && <Verified k={c.user?.verified} />}<ProTag u={c.user} s={15} /><Mood u={c.user} />{c.timer > 0 && <I n="clock" s={15} class="tmr" />}</b><span class={cx('muted small', typing.length && 'typing', status === 'Online' && 'live')} aria-live="polite">{status}</span></button>
         {mayCall && <><button type="button" class="ibtn" onClick={() => open('callConv', { conv: c, kind: 'audio' })} aria-label="Voice call"><I n="phone" s={20} /></button><button type="button" class="ibtn" onClick={() => open('callConv', { conv: c, kind: 'video' })} aria-label="Video call"><I n="video" /></button></>}
         <button type="button" class="ibtn wide-o" onClick={() => setFind(true)} aria-label="Search in this chat"><I n="search" s={20} /></button>
         <button type="button" class="ibtn" aria-label="Chat options" onClick={() => actionSheet([
@@ -426,7 +428,7 @@ function Thread({ id }) {
       </div></div>
       {(away || newer) && <button type="button" class="t-down" onClick={() => { stick.current = true; if (newer) latest().catch(err); else sc.current.scrollTo({ top: sc.current.scrollHeight, behavior: 'smooth' }); }} aria-label="Go to the newest message"><I n="down" s={20} /></button>}
       {group && !c.can.send ? <p class="t-blocked muted">Only admins can send messages in this group.</p> : !group && c.blocked ? <p class="t-blocked muted">{c.iBlocked ? <>You blocked this account. <button type="button" class="lnk-btn" onClick={() => api.unblock({ userId: c.user.id }).then(loadConv, err)}>Unblock</button></> : 'You cannot message this account.'}</p>
-        : <Composer key={id} c={{ ...c, last: () => msgs.findLast((m) => m.from.id === app.me.id && m.kind === 'text' && !m.deleted && Date.now() - m.at < 864e5), edit: setEdit }} replyTo={replyTo} clearReply={() => setReply(null)} editing={editing} clearEdit={() => setEdit(null)} jumpEnd={() => { stick.current = true; }} />}
+        : <Composer key={id} c={{ ...c, last: () => msgs.findLast((m) => m.from.id === app.me.id && m.kind === 'text' && !m.deleted && Date.now() - m.at < (app.me.pro ? 7 : 1) * 864e5), edit: setEdit }} replyTo={replyTo} clearReply={() => setReply(null)} editing={editing} clearEdit={() => setEdit(null)} jumpEnd={() => { stick.current = true; }} />}
     </section>
   );
 }

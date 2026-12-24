@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'preact/hooks';
 import { I } from '../lib/icons.jsx';
 import { api, mediaUrl, loadMedia } from '../api.js';
 import { bus, useBus, toast, open } from '../state.js';
+import { worn } from '../lib/look.js';
 import { hue } from '../lib/format.js';
 
 export const cx = (...a) => a.filter(Boolean).join(' ');
@@ -52,7 +53,9 @@ export const Skeleton = ({ n = 3, kind = 'row' }) => <div class={'sk sk-' + kind
 
 // ring: 0 none, 1 unseen stories, 2 seen. n: how many stories (the ring is cut into n arcs).
 // The style a person chose for their name, and the small mood next to it.
-export const nm = (u) => (u?.deco?.name ? 'nm nm-' + u.deco.name : undefined);
+export const nm = (u) => { const v = worn(u, 'name'); return v ? 'nm nm-' + v : undefined; };
+// The Pro badge next to a name. The person chooses which one.
+export const ProTag = ({ u, s = 15 }) => (u?.pro ? <I n={worn(u, 'badge') || 'crown'} s={s} class={'pro-n pb-' + (worn(u, 'badge') || 'crown')} /> : null);
 export const Mood = ({ u }) => (u?.deco?.mood ? <span class="mood" title={u.deco.mood.t || 'Mood'}>{u.deco.mood.e}</span> : null);
 export function Avatar({ user, size = 40, ring = 0, n = 1 }) {
   const u = user || {};
@@ -66,7 +69,7 @@ export function Avatar({ user, size = 40, ring = 0, n = 1 }) {
           <circle cx="50" cy="50" r="47" fill="none" pathLength="100" stroke-dasharray={seg} transform="rotate(-90 50 50)" />
         </svg>
       )}
-      {u.deco?.frame && !ring && <i class={'fr fr-' + u.deco.frame} aria-hidden="true" />}
+      {worn(u, 'frame') && !ring && <i class={'fr fr-' + worn(u, 'frame')} aria-hidden="true" />}
       <span class="av-in">
         {em ? <span class={cx('av-em', em[1])}><i>{em.slice(2).join(':')}</i></span> : u.avatar?.startsWith?.('data:image/') ? <img src={u.avatar} alt="" class="av-img" /> : u.avatar ? <Img id={u.avatar} alt="" class="av-img" /> : <span class="av-fb" style={{ background: 'hsl(' + hue(u.username || 'x') + ' 48% 38%)' }}>{fb}</span>}
       </span>

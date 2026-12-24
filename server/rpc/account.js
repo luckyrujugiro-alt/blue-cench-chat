@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { q, one, tx } from '../db.js';
 import { emit } from '../hub.js';
 import { mailOn, sendMail } from '../mail.js';
+import { capsOf } from '../media.js';
 import { AppError, bad, forbidden, notFound, rid, sha, secret, hashPassword, checkPassword, clean, limit, DAY } from '../util.js';
 import { claimMedia, pushKey, PUSH_HOSTS, notify, unnotify, tick, isPro, CARD, deco } from './shared.js';
 import { leaveAllGroups } from './chat.js';
@@ -28,7 +29,7 @@ export const PREFS = { lastSeen: 'all', receipts: true, whoMessage: 'all', whoCa
 export async function meView(uid) {
   const u = await one(`select u.*, (select count(*)::int from posts where user_id = u.id) posts from users u where id = $1`, [uid]);
   return {
-    id: u.id, username: u.username, name: u.name, avatar: u.avatar, verified: tick(u), pro: isPro(u), proUntil: Number(u.pro_until), num: u.num, deco: u.deco, born: u.born && new Date(u.born).toISOString().slice(0, 10), private: u.private, bio: u.bio, website: u.website, cover: u.cover, kind: u.kind, biz: u.biz,
+    id: u.id, username: u.username, name: u.name, avatar: u.avatar, verified: tick(u), pro: isPro(u), proUntil: Number(u.pro_until), caps: capsOf(isPro(u)), links: u.links, num: u.num, deco: u.deco, born: u.born && new Date(u.born).toISOString().slice(0, 10), private: u.private, bio: u.bio, website: u.website, cover: u.cover, kind: u.kind, biz: u.biz,
     email: u.email, emailOk: u.email_ok, role: u.role, admin: u.role !== 'user', prefs: { ...PREFS, ...u.prefs }, codesLeft: u.recovery.length,
     posts: u.posts, followers: u.followers, following: u.following, joined: u.created_at,
   };
@@ -171,14 +172,19 @@ export const methods = {
       if (!USERNAME.test(p.username)) throw bad('Usernames have 3 to 30 characters: letters, numbers, dots and underscores.');
       if (RESERVED.has(p.username) && p.username !== ctx.user.username && ctx.user.role !== 'founder') throw new AppError('conflict', 'That username is not available.');
     }
-    if ('bio' in a) p.bio = clean(a.bio, 150);
+    const pro = isPro(ctx.user);
+    if ('bio' in a) p.bio = clean(a.bio, pro ? 400 : 150);
+    if (Array.isArray(a.links)) {
+      const l = a.links.slice(0, 5).map((x) => ({ t: clean(x?.t, 30, true), u: clean(x?.u, 200, true) })).filter((x) => x.u); if (l.length && !pro) throw forbidden('More links come with Cench Pro.');
+      for (const x of l) { let h; try { h = new URL(x.u); } catch {} if (!h || !['http:', 'https:'].includes(h.protocol)) throw bad('Each link must start with http:// or https://'); x.t = x.t || h.hostname.replace(/^www\./, ''); } p.links = JSON.stringify(l);
+    }
     if ('website' in a) { p.website = clean(a.website, 100, true); if (p.website && !/^https?:\/\/[^\s]+$/i.test(p.website)) throw bad('The website must start with http:// or https://'); }
     if (a.emoji) { // a designed emoji instead of a photo: e:<background>:<emoji>
       const e = String(a.emoji.e || ''); if (!/\p{Extended_Pictographic}/u.test(e) || [...e].length > 8 || !/^g([1-9]|1[0-6])$/.test(a.emoji.bg)) throw bad('Choose an emoji.');
       p.avatar = 'e:' + a.emoji.bg + ':' + e;
     } else if ('avatar' in a) p.avatar = a.avatar === null ? null : (await claimMedia(ctx.uid, [{ id: a.avatar }], 1, 'public', ['image']))[0].id;
     if ('cover' in a) p.cover = a.cover === null ? null : (await claimMedia(ctx.uid, [{ id: a.cover }], 1, 'public', ['image']))[0].id;
-    if (a.deco && typeof a.deco === 'object') p.deco = JSON.stringify(deco(ctx.user.deco, a.deco));
+    if (a.deco && typeof a.deco === 'object') p.deco = JSON.stringify(deco(ctx.user.deco, a.deco, pro));
     if ('private' in a) p.private = !!a.private;
     const keys = Object.keys(p);
     if (keys.length) try { await q(`update users set ${keys.map((k, i) => `${k} = $${i + 2}`).join(', ')} where id = $1`, [ctx.uid, ...keys.map((k) => p[k])]); } catch (e) { throw taken(e); }

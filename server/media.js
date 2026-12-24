@@ -41,9 +41,10 @@ export function sniff(b, hint = '') {
   if (s.startsWith('ID3') || (b[0] === 0xff && (b[1] & 0xe0) === 0xe0)) return 'audio/mpeg';
   return 'application/octet-stream';
 }
+export const capsOf = (pro) => ({ image: LIMITS.image, video: LIMITS.video * (pro ? 4 : 1), audio: LIMITS.audio * (pro ? 4 : 1), file: LIMITS.file * (pro ? 4 : 1) });
 export async function upload(req, uid, qs, pro) { // Pro accounts may store files four times as big
   const want = ['image', 'video', 'audio', 'file'].includes(qs.get('kind')) ? qs.get('kind') : 'image';
-  const max = LIMITS[want] * (pro && want !== 'image' ? 4 : 1);
+  const max = capsOf(pro)[want];
   const tooBig = () => new AppError('too_large', `That file is too big. The limit is ${Math.round(max / MB)} MB.`);
   if (Number(req.headers['content-length'] || 0) > max) throw tooBig();
   if (inDb() && (await one('select coalesce(sum(length(data)), 0)::bigint n from media_data')).n + Number(req.headers['content-length'] || 0) > ROOM) throw new AppError('full', 'The free storage of this server is full. Delete old photos or files first.');

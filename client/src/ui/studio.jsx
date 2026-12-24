@@ -3,12 +3,12 @@ import { useState, useRef } from 'preact/hooks';
 import { I } from '../lib/icons.jsx';
 import { api, saveMe } from '../api.js';
 import { app, bus, useBus, toast, openOverlay, openers, lookNow, setLook, setPref, pref, FONTS, fontCss, getThemePref, setThemePref } from '../state.js';
-import { SHADES, SCENES, BUBS, FACES, RADII, SIZES, SPACES, TICKS, TYPES, BTNS, MOVES, FRAMES, NAMES, PAGES, LOOKS, DEF, shadeOf, toCode, fromCode } from '../lib/look.js';
+import { SHADES, SCENES, BUBS, FACES, RADII, SIZES, SPACES, TICKS, TYPES, BTNS, MOVES, FRAMES, NAMES, PAGES, LOOKS, DEF, worn, shadeOf, toCode, fromCode } from '../lib/look.js';
 import { cx, Avatar, Verified, Mood, nm, PageHead, copyText } from './common.jsx';
 import { Dialog } from './overlays.jsx';
 import { EmojiPicker } from './emoji.jsx';
 import { TypingPill } from './typing.jsx';
-import { WALLS } from './walls.js';
+import { WALLS, PROW } from './walls.js';
 import { TickArt } from './tick.jsx';
 
 const past = [];
@@ -30,10 +30,11 @@ function Deco() {
   const row = (k, list, draw) => <div class={'st-g ' + (k === 'frame' ? 'faces2' : 'names')}>{[['', 'None'], ...Object.entries(list)].map(([v, l]) => <button key={v} type="button" class={cx((d[k] || '') === v && 'on')} aria-pressed={(d[k] || '') === v} aria-label={l} title={l} onClick={() => set({ [k]: v })}>{draw(v, l)}</button>)}</div>;
   const face = () => openOverlay(({ close }) => <Dialog title="Your mood" close={close}><EmojiPicker onPick={(e) => { close(); set({ mood: { e, t } }, 'Mood shared'); }} /></Dialog>, { label: 'Your mood' });
   return <><Card title="What others see"><p class="muted">Saved in your account, so everyone sees it.</p>
-    <div class={cx('st-me', d.page && 'pg-c pc-' + d.page)}><Avatar user={me} size={92} /><b class={nm(me)}>{me.name}</b>{me.verified && <Verified k={me.verified} />}<Mood u={me} />{d.mood?.t && <small>{d.mood.t}</small>}</div>
+    <div class={cx('st-me', worn(me, 'page') && 'pg-c pc-' + worn(me, 'page'))}><Avatar user={me} size={92} /><b class={nm(me)}>{me.name}</b>{me.verified && <Verified k={me.verified} />}<Mood u={me} />{d.mood?.t && <small>{d.mood.t}</small>}</div>
     <div class="lbl">Frame around your picture</div>{row('frame', FRAMES, (v) => <Avatar user={{ ...me, deco: { frame: v } }} size={52} />)}
     <div class="lbl">Style of your name</div>{row('name', NAMES, (v, l) => <span class={v ? 'nm nm-' + v : ''}>{l}</span>)}
     <div class="lbl">Colour of your profile</div>{row('page', PAGES, (v, l) => <span class={cx('st-sw', v && 'pg-c pc-' + v)}>{l}</span>)}
+    <a class="btn ghost" href="#/pro"><I n="crown" s={17} /> {me.pro ? 'Your Pro styles' : 'Try on the Pro styles'}</a>
     <div class="lbl">Mood</div><div class="row st-mood"><button type="button" class="btn ghost" onClick={face}>{d.mood?.e || '🙂'} Choose</button><input class="fld" maxLength={40} placeholder="A few words, like: at school" aria-label="Mood text" value={t} onInput={(e) => setT(e.target.value)} onBlur={() => d.mood && t !== d.mood.t && set({ mood: { e: d.mood.e, t } }, 'Mood shared')} />{d.mood && <button type="button" class="btn ghost" onClick={() => { setT(''); set({ mood: null }); }}>Clear</button>}</div></Card></>;
 }
 export function Studio({ online = true }) {
@@ -46,7 +47,7 @@ export function Studio({ online = true }) {
     <Card title="Colour"><Pick k="shade" list={SHADES} L={L} cls="shades" draw={(v, l) => <i style={{ background: `linear-gradient(135deg,${l[1]},${l[2]})` }} />} /><label class="switch-row"><span>Your own colour<small class="muted">Pale colours are darkened where words sit on them, so text stays easy to read.</small></span><input type="color" class="st-col" aria-label="Your own colour" value={shadeOf(L.shade)[0]} onChange={(e) => change({ shade: e.target.value })} /></label>
       <div class="lbl">Light or dark</div><div class="seg-tabs" role="radiogroup">{[['dark', 'Dark'], ['light', 'Light'], ['system', 'Device'], ['clock', 'Day and night']].map(([v, l]) => <button key={v} type="button" role="radio" aria-checked={getThemePref() === v} class={cx('tab', getThemePref() === v && 'on')} onClick={() => setThemePref(v)}>{l}</button>)}</div></Card>
     <Card title="Behind the app"><Pick k="scene" list={SCENES} L={L} cls="scenes" draw={(v, l) => <><span class={'scene mini sc-' + v} /><b>{l}</b></>} /></Card>
-    <Card title="Chats"><div class="lbl">Message shape</div><Pick k="bub" list={BUBS} L={L} cls="names" /><div class="lbl">Wallpaper</div><div class="walls">{WALLS.map((w) => <button key={w} type="button" class={cx('wall', w, L.wall === w && 'on')} aria-label={'Wallpaper ' + w.slice(1)} aria-pressed={L.wall === w} onClick={() => change({ wall: w })} />)}</div><div class="lbl">Read marks</div><Pick k="tick" list={TICKS} L={L} cls="names" /><div class="lbl">Typing</div><Pick k="typ" list={TYPES} L={L} cls="names" /></Card>
+    <Card title="Chats"><div class="lbl">Message shape</div><Pick k="bub" list={BUBS} L={L} cls="names" /><div class="lbl">Wallpaper</div><div class="walls">{[...WALLS, ...PROW].map((w) => { const no = PROW.includes(w) && !app.me?.pro; return <button key={w} type="button" class={cx('wall', w, L.wall === w && 'on')} aria-label={'Wallpaper ' + w.slice(1) + (no ? ', with Pro' : '')} aria-pressed={L.wall === w} onClick={() => (no ? (location.hash = '#/pro') : change({ wall: w }))}>{no && <I n="crown" s={18} />}</button>; })}</div><div class="lbl">Read marks</div><Pick k="tick" list={TICKS} L={L} cls="names" /><div class="lbl">Typing</div><Pick k="typ" list={TYPES} L={L} cls="names" /></Card>
     <Card title="Shapes and words"><div class="lbl">Pictures</div><Pick k="face" list={FACES} L={L} cls="names" /><div class="lbl">Corners</div><Pick k="rad" list={RADII} L={L} cls="names" /><div class="lbl">Buttons</div><Pick k="btn" list={BTNS} L={L} cls="names" /><div class="lbl">Text size</div><Pick k="size" list={SIZES} L={L} cls="names" /><div class="lbl">Space</div><Pick k="space" list={SPACES} L={L} cls="names" /><div class="lbl">Movement</div><Pick k="move" list={MOVES} L={L} cls="names" />
       <div class="lbl">Font</div><div class="font-r">{Object.entries(FONTS).map(([k, [l]]) => <button key={k} type="button" class={cx(L.font === k && 'on')} aria-pressed={L.font === k} style={{ fontFamily: fontCss(k) }} onClick={() => change({ font: k })}>{l}</button>)}</div>
       <div class="lbl">Snow and festive lights</div><div class="seg-tabs">{[['auto', 'In December'], ['on', 'Always'], ['off', 'Never']].map(([v, l]) => <button key={v} type="button" aria-pressed={pref('festive', 'auto') === v} class={cx('tab', pref('festive', 'auto') === v && 'on')} onClick={() => setPref('festive', v)}>{l}</button>)}</div></Card>

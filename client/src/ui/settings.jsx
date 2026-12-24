@@ -28,11 +28,11 @@ function Section({ title, children, note }) {
 
 function ProfileSection() {
   const me = app.me;
-  const [f, setF] = useState({ name: me.name, username: me.username, bio: me.bio, website: me.website });
+  const [f, setF] = useState({ name: me.name, username: me.username, bio: me.bio, website: me.website, links: me.links || [] }), max = me.pro ? 400 : 150;
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const file = useRef(); useBus('me', () => setBusy((b) => (b ? false : b === false ? 0 : false)));
-  const changed = f.name !== me.name || f.username !== me.username || f.bio !== me.bio || f.website !== me.website;
+  const changed = f.name !== me.name || f.username !== me.username || f.bio !== me.bio || f.website !== me.website || JSON.stringify(f.links) !== JSON.stringify(me.links || []);
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
   function done(p) {
     app.me = p; saveMe();
@@ -42,7 +42,7 @@ function ProfileSection() {
     e.preventDefault();
     setBusy(true);
     setErr('');
-    try { done(await api.updateProfile(f)); toast('Profile saved'); } catch (er) { setErr(er.message); } finally { setBusy(false); }
+    try { done(await api.updateProfile({ ...f, links: me.pro ? f.links : undefined })); setF((x) => ({ ...x, links: app.me.links || [] })); toast('Profile saved'); } catch (er) { setErr(er.message); } finally { setBusy(false); }
   }
   async function pick(e) {
     const picked = e.target.files[0];
@@ -85,10 +85,11 @@ function ProfileSection() {
         <label class="lbl" for="s-user">Username</label>
         <input id="s-user" class="fld" maxLength={30} autocapitalize="none" value={f.username} onInput={set('username')} />
         <label class="lbl" for="s-bio">Bio</label>
-        <textarea id="s-bio" class="fld" rows={3} maxLength={150} value={f.bio} onInput={set('bio')} />
-        <div class="count muted">{f.bio.length}/150</div>
+        <textarea id="s-bio" class="fld" rows={3} maxLength={max} value={f.bio} onInput={set('bio')} />
+        <div class="count muted">{f.bio.length}/{max}</div>
         <label class="lbl" for="s-web">Website</label>
         <input id="s-web" class="fld" type="url" maxLength={100} placeholder="https://" value={f.website} onInput={set('website')} />
+        {me.pro ? <><div class="lbl">More links</div>{f.links.map((l, i) => { const put = (k) => (e) => setF({ ...f, links: f.links.map((x, n) => (n === i ? { ...x, [k]: e.target.value } : x)) }); return <div class="lk-r" key={i}><input class="fld" maxLength={30} placeholder="Name" aria-label={'Name of link ' + (i + 1)} value={l.t} onInput={put('t')} /><input class="fld" maxLength={200} placeholder="https://" aria-label={'Address of link ' + (i + 1)} value={l.u} onInput={put('u')} /></div>; })}{f.links.length < 5 && <button type="button" class="btn ghost sm" onClick={() => setF({ ...f, links: [...f.links, { t: '', u: '' }] })}><I n="plus" s={16} /> Add a link</button>}<p class="hint">Clear an address to remove the link.</p></> : <p class="hint">With <a href="#/pro">Cench Pro</a> you get a longer bio and five more links.</p>}
         {err && <p class="form-err" role="alert">{err}</p>}
         <button type="submit" class="btn primary" disabled={!changed || busy}>Save changes</button>
       </form>

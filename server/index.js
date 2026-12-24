@@ -9,7 +9,8 @@ import { WebSocketServer } from 'ws';
 import { openDb, closeDb, one, q, dbKind } from './db.js';
 import { openHub, attach, detach, beat, closeHub } from './hub.js';
 import { openMedia, upload, serve, sweepMedia } from './media.js';
-import { openPush } from './rpc/shared.js';
+import { openPush, isPro } from './rpc/shared.js';
+import { proEnding } from './rpc/more.js';
 import { call } from './rpc/index.js';
 import { typing, dropSignal, chatJobs } from './rpc/chat.js';
 import { signal, sweepCalls, iceServers } from './rpc/calls.js';
@@ -98,7 +99,7 @@ async function handle(req, res) {
       if (url.pathname === '/upload') {
         if (!ctx.uid) throw new AppError('unauthorized', 'Please log in again.');
         await limit('up:' + ctx.uid, 240, 3600000);
-        return json(200, { ok: true, data: await upload(req, ctx.uid, url.searchParams, Number(ctx.user.pro_until) > Date.now()) });
+        return json(200, { ok: true, data: await upload(req, ctx.uid, url.searchParams, isPro(ctx.user)) });
       }
       if (url.pathname.startsWith('/rpc/')) {
         let args; try { args = JSON.parse((await readBody(req, 256 * 1024)) || '{}'); } catch (e) { throw e.code ? e : new AppError('bad_request', 'Bad request.'); }
@@ -197,7 +198,7 @@ const awake = (fn) => () => (process.env.SAVE_HOURS === '1' && !wss.clients.size
 every(Number(process.env.SWEEP_MS || 5000), awake(sweepCalls));
 every(Number(process.env.SWEEP_MS || 5000), awake(chatJobs));
 every(30000, async () => { const seen = new Set(); for (const ws of wss.clients) { if (!ws.alive) { ws.terminate(); continue; } ws.alive = false; ws.ping(); if (ws.uid) seen.add(ws.uid); } for (const u of seen) await beat(u); });
-every(3600000, awake(async () => { await sweepMedia(); const t = Date.now(); await q('delete from problems where last < $1', [t - 30 * 86400000]); await q('delete from notes where expires < $1', [t]); await q('delete from tokens where expires < $1', [t]); await q('delete from sessions where last_at < $1', [t - SESSION_TTL]); await q('delete from notifs where at < $1', [t - 90 * 86400000]); }));
+every(3600000, awake(async () => { await sweepMedia(); await proEnding(); const t = Date.now(); await q('delete from problems where last < $1', [t - 30 * 86400000]); await q('delete from notes where expires < $1', [t]); await q('delete from tokens where expires < $1', [t]); await q('delete from sessions where last_at < $1', [t - SESSION_TTL]); await q('delete from notifs where at < $1', [t - 90 * 86400000]); }));
 
 const lan = Object.values(os.networkInterfaces()).flat().filter((x) => x.family === 'IPv4' && !x.internal).map((x) => x.address);
 console.log(`\n  Blue Cench is running.\n\n  On this computer:   http://localhost:${PORT}`);

@@ -1,3 +1,5 @@
+**Version 4.4:** the new Cench Pro. A member card, 28 moving styles your friends can see, 8 badges, longer stories, bigger files, more links, a free trial, gifts for friends, and paying with MTN or Airtel in one press. The owner sets the price. Your accounts and chats stay.
+
 **Version 4.3:** can run online for free. Photos and files are kept in the database, so a free host that wipes its disk loses nothing. Steps are in FREE.md. Your accounts and chats stay.
 
 **Version 4.2:** ready to run online for everybody. A one-command cloud server, a full backup to move your accounts, a server page for the founder, promotion results, and privacy and terms pages. Your accounts and chats stay.

@@ -1,6 +1,6 @@
 import { q, one } from '../db.js';
 import { bad, notFound, forbidden, rid, clean, DAY, limit } from '../util.js';
-import { CARD, VIS, canSee, notify, style, song } from './shared.js';
+import { CARD, VIS, canSee, notify, style, song, isPro } from './shared.js';
 import { picture } from './posts.js';
 
 const BGS = ['g1', 'g2', 'g3', 'g4', 'g5', 'g6', 'g7', 'g8', 'g9', 'g10', 'g11', 'g12', 'g13', 'g14', 'g15', 'g16'];
@@ -25,8 +25,9 @@ export const methods = {
     const media = a.media ? (await picture(ctx.uid, [a.media], 1, 'acct', ['image', 'video']))[0] : null;
     const st = style(a.style); if (a.song) st.song = await song(ctx.uid, a.song);
     if (!media && !text && !st.stickers) throw bad('Add a photo or some text.');
+    const hours = [48, 72].includes(a.hours) ? a.hours : 24; if (hours > 24 && !isPro(ctx.user)) throw forbidden('Longer stories come with Cench Pro.');
     if (media?.dur > 60.5) throw bad('Story videos can be up to 60 seconds long.');
-    await q('insert into stories (id, user_id, media, text, bg, at, expires, style) values ($1,$2,$3,$4,$5,$6,$7,$8)', [id, ctx.uid, media && JSON.stringify(media), text, media ? null : BGS.includes(a.bg) ? a.bg : 'g1', t, t + DAY, JSON.stringify(st)]);
+    await q('insert into stories (id, user_id, media, text, bg, at, expires, style) values ($1,$2,$3,$4,$5,$6,$7,$8)', [id, ctx.uid, media && JSON.stringify(media), text, media ? null : BGS.includes(a.bg) ? a.bg : 'g1', t, t + hours * 3600000, JSON.stringify(st)]);
     return (await one(`select ${SV} from stories s where id = $2`, [ctx.uid, id])).v;
   },
   async viewStory(ctx, { id }) {

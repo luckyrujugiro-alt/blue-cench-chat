@@ -21,7 +21,7 @@ const TEXT = {
   ad: 'checked your promotion:',
 };
 
-const OWN = { tick: (n) => [n.text === 'gold' ? 'You have the golden tick.' : 'You have the blue tick.', 'Your account is also suggested to more people for 7 days.'], pro: (n) => ['Cench Pro is on.', n.text], remind: (n) => ['Reminder.', n.text] };
+const OWN = { tick: (n) => [n.text === 'gold' ? 'You have the golden tick.' : 'You have the blue tick.', 'Your account is also suggested to more people for 7 days.'], pro: (n) => (n.text === 'ends' ? ['Your Cench Pro ends soon.', 'Add more time to keep your styles.'] : n.text === 'declined' ? ['Your Pro payment was not found.', 'Check it and send it again, or write to the owner.'] : ['Cench Pro is on.', n.text]), remind: (n) => ['Reminder.', n.text] };
 function Row({ n }) { const o = OWN[n.type]?.(n); return o ? <a class={cx('nrow', !n.read && 'new')} href={n.link}><span class="tag-ic">{n.type === 'tick' ? <Verified k={n.text === 'gold' ? 'gold' : true} /> : <I n={n.type === 'remind' ? 'bell' : 'crown'} s={22} />}</span><p class="nrow-t"><b>{o[0]}</b> {o[1]} <time class="muted">{timeAgo(n.at)}</time></p></a> : n.user ? <UserNote n={n} /> : <a class={cx('nrow', !n.read && 'new')} href={n.link || '#/rewards'}><span class="tag-ic"><I n="award" s={22} /></span><p class="nrow-t"><b>You unlocked an achievement:</b> {n.text} <time class="muted">{timeAgo(n.at)}</time></p></a>; }
 function UserNote({ n }) {
   const [state, setState] = useState(n.pending ? 'pending' : 'done');

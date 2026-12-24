@@ -1,14 +1,14 @@
 import { q, one, setting } from '../db.js';
 import { emit, hasSocket } from '../hub.js';
-import { rid, bad, sha } from '../util.js';
+import { rid, bad, sha, forbidden } from '../util.js';
 
 // SQL pieces used in many queries. `me` is the placeholder that holds the viewer's id.
 export const NOBLOCK = (u, me) => `not exists (select 1 from blocks bl where (bl.a = ${me} and bl.b = ${u}.id) or (bl.a = ${u}.id and bl.b = ${me}))`;
 export const VIS = (u, me) => `(${u}.id = ${me} or (not ${u}.banned and ${NOBLOCK(u, me)} and (not ${u}.private or exists (select 1 from follows fo where fo.a = ${me} and fo.b = ${u}.id and fo.status = 'ok'))))`;
 // verified is false, true (blue tick) or 'gold' (the owner and accounts the owner chose).
-export const CARD = (u) => `jsonb_build_object('id', ${u}.id, 'username', ${u}.username, 'name', ${u}.name, 'avatar', ${u}.avatar, 'verified', case when ${u}.gold then to_jsonb('gold'::text) else to_jsonb(${u}.verified) end, 'pro', ${u}.pro_until > (extract(epoch from now()) * 1000)::bigint, 'private', ${u}.private, 'deco', ${u}.deco)`;
+export const CARD = (u) => `jsonb_build_object('id', ${u}.id, 'username', ${u}.username, 'name', ${u}.name, 'avatar', ${u}.avatar, 'verified', case when ${u}.gold then to_jsonb('gold'::text) else to_jsonb(${u}.verified) end, 'pro', (${u}.role = 'founder' or ${u}.pro_until > (extract(epoch from now()) * 1000)::bigint), 'private', ${u}.private, 'deco', ${u}.deco)`;
 export const tick = (u) => (u.gold ? 'gold' : !!u.verified);
-export const isPro = (u) => Number(u.pro_until) > Date.now();
+export const isPro = (u) => u.role === 'founder' || Number(u.pro_until) > Date.now(); // the owner always has Pro
 export const REL = (u, me) => `(case when ${u}.id = ${me} then 'self' else coalesce((select case when status = 'ok' then 'following' else 'requested' end from follows where a = ${me} and b = ${u}.id), 'none') end)`;
 export const RING = (u, me) => `(select case when count(*) = 0 then 0 when ${u}.id <> ${me} and count(*) filter (where not exists (select 1 from story_views sv where sv.story_id = s.id and sv.user_id = ${me})) > 0 then 1 else 2 end from stories s where s.user_id = ${u}.id and s.expires > (extract(epoch from now()) * 1000)::bigint)`;
 
@@ -80,8 +80,10 @@ export function style(s) {
 }
 // What people show others: a frame around the picture, a style for the name, a colour for the profile, and a mood.
 export const FRAMES = ['gold', 'neon', 'fire', 'ice', 'rainbow', 'rose', 'forest', 'crown', 'pulse', 'dots', 'imigongo', 'galaxy', 'silver', 'snow'], NAMES = ['gold', 'neon', 'fire', 'ice', 'rainbow', 'glow', 'royal', 'mint', 'sunset', 'shine'], PAGES = ['ocean', 'violet', 'ember', 'forest', 'gold', 'rose', 'night', 'aurora'];
-export function deco(old, a) {
-  const o = { ...old }; for (const [k, l] of [['frame', FRAMES], ['name', NAMES], ['page', PAGES]]) if (k in a) { if (l.includes(a[k])) o[k] = a[k]; else delete o[k]; }
+// These need Pro. When Pro ends they stay saved, but nobody sees them until it is on again.
+export const PRO_DECO = { frame: ['aurora', 'bolt', 'holo', 'orbit', 'lava', 'petal', 'tide', 'royalty'], name: ['holo', 'lava', 'aurora', 'electric', 'liquid', 'starlight'], page: ['nebula', 'holo', 'magma', 'tide', 'emerald', 'royal'], badge: ['crown', 'star', 'bolt', 'heart', 'spark', 'moon', 'sun', 'shield'], bub: ['gold', 'plasma', 'emerald', 'sunset', 'ice', 'ember', 'galaxy', 'rose'] };
+export function deco(old, a, pro) {
+  const o = { ...old }; for (const [k, l] of [['frame', FRAMES], ['name', NAMES], ['page', PAGES], ['badge', []], ['bub', []]]) if (k in a) { if (l.includes(a[k])) o[k] = a[k]; else if (PRO_DECO[k].includes(a[k])) { if (!pro) throw forbidden('This style comes with Cench Pro.'); o[k] = a[k]; } else delete o[k]; }
   if ('mood' in a) { const e = String(a.mood?.e || ''), t = String(a.mood?.t || '').replace(/\s+/g, ' ').trim().slice(0, 40); if (e && [...e].length <= 8 && /\p{Extended_Pictographic}/u.test(e)) o.mood = { e, t }; else delete o.mood; }
   return o;
 }

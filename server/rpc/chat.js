@@ -1,7 +1,7 @@
 import { q, one, tx } from '../db.js';
 import { emit } from '../hub.js';
 import { AppError, bad, notFound, forbidden, rid, secret, clean, mentionsOf, likeEsc, limit } from '../util.js';
-import { CARD, VIS, RING, NOBLOCK, isBlocked, claimMedia, notify, push, away, audit } from './shared.js';
+import { CARD, VIS, RING, NOBLOCK, isBlocked, claimMedia, notify, push, away, audit, isPro } from './shared.js';
 import { giftFor } from './more.js';
 import { newCard, playCard } from './cards.js';
 
@@ -250,7 +250,7 @@ export const methods = {
   // ---------- later: messages that send themselves, and reminders ----------
   async later(ctx, a) {
     const c = await member(ctx, a.convId), at = Math.floor(Number(a.at) || 0), text = clean(a.text, 4000); if (!(at > Date.now() - 5000 && at < Date.now() + 366 * 864e5)) throw bad('Choose a time in the future.');
-    if ((await one('select count(*)::int n from laters where user_id = $1', [ctx.uid])).n >= 100) throw bad('You can have up to 100 planned messages and reminders.');
+    if ((await one('select count(*)::int n from laters where user_id = $1', [ctx.uid])).n >= (isPro(ctx.user) ? 500 : 100)) throw bad('You have too many planned messages and reminders. Remove one first.');
     let msg = null; if (a.msgId) { const { m } = await theMsg(ctx, a.msgId); msg = m.id; } else if (!text) throw bad('Write something first.');
     const id = rid(); await q('insert into laters (id, user_id, conv_id, kind, text, msg_id, at, made) values ($1,$2,$3,$4,$5,$6,$7,$8)', [id, ctx.uid, c.id, msg ? 'remind' : 'send', msg ? '' : text, msg, at, Date.now()]); return { id };
   },
@@ -274,7 +274,7 @@ export const methods = {
   async editMessage(ctx, a) {
     const m = await myMsg(ctx, a.id), text = clean(a.text, 4000);
     if (!['text', 'image', 'video'].includes(m.kind)) throw bad('That message cannot be edited.');
-    if (Date.now() - m.at > 86400000) throw bad('Messages can be edited for 24 hours.');
+    const pro = isPro(ctx.user); if (Date.now() - m.at > (pro ? 7 : 1) * 86400000) throw bad(pro ? 'Messages can be edited for 7 days.' : 'Messages can be edited for 24 hours. With Cench Pro it is 7 days.');
     if (!text && m.kind === 'text') throw bad('Write something first.');
     await q('update messages set text = $2, edited = $3 where id = $1', [m.id, text, Date.now()]);
     await update(m);

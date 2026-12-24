@@ -229,11 +229,12 @@ function StoryComposer({ close }) {
     e.preventDefault(); const b = stage.current.getBoundingClientRect(), mv = (v) => set({ stickers: s.stickers.map((x, k) => (k === i ? { ...x, x: (v.clientX - b.left) / b.width, y: (v.clientY - b.top) / b.height } : x)) });
     const up = (v) => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); const x = (v.clientX - b.left) / b.width, y = (v.clientY - b.top) / b.height; if (x < -0.02 || y < -0.02 || x > 1.02 || y > 1.02) setS((o) => ({ ...o, stickers: o.stickers.filter((_, k) => k !== i) })); }; addEventListener('pointermove', mv); addEventListener('pointerup', up);
   }
+  const [hours, setHours] = useState(24);
   const ready = pic || text.trim() || s.stickers.length;
   async function share() {
     setBusy(true); stopSong();
     try {
-      const o = { text, style: { ...s, song: undefined }, song: s.song };
+      const o = { text, style: { ...s, song: undefined }, song: s.song, hours };
       if (pic) { const poster = pic.video && (await uploadImage(pic.video.poster, pic.video.pw, pic.video.ph)).id, up = pic.video ? await uploadFile(pic.blob, { kind: 'video', w: pic.w, h: pic.h, dur: pic.video.dur }) : await uploadImage(pic.blob, pic.w, pic.h); await api.createStory({ ...o, media: { id: up.id, poster, alt: '' } }); } else await api.createStory({ ...o, bg });
       bus.emit('story-posted'); close(); toast('Added to your story');
     } catch (er) { toast(er.message, 'error'); setBusy(false); }
@@ -252,6 +253,7 @@ function StoryComposer({ close }) {
           {tool === 'move' && row(MVN, 'move')}{tool === 'fx' && row(FXN, 'fx')}
           {tool === 'stk' && <><p class="muted small">Tap to add. Drag it on the story, or drag it off to remove it.</p><EmojiPicker onPick={(e) => s.stickers.length < 12 && set({ stickers: [...s.stickers, { e, x: 0.3 + Math.random() * 0.4, y: 0.2 + Math.random() * 0.25, s: 1.3 }] })} /></>}
           {tool === 'song' && <div class="row-btns"><button type="button" class="btn ghost" onClick={() => openers.pickSong((x) => set({ song: x }))}><I n="music" s={18} /> {s.song ? 'Change the song' : 'Choose a song'}</button>{s.song && <button type="button" class="btn ghost" onClick={() => set({ song: null })}>Remove</button>}</div>}
+          <div class="lbl">Stays for</div><div class="opt-r" role="radiogroup" aria-label="Stays for">{[[24, '24 hours'], [48, '2 days'], [72, '3 days']].map(([v, l]) => <button key={v} type="button" role="radio" aria-checked={hours === v} class={cx(hours === v && 'on')} onClick={() => (v > 24 && !app.me.pro ? toast('Longer stories come with Cench Pro.') : setHours(v))}>{v > 24 && !app.me.pro && <I n="crown" s={14} />} {l}</button>)}</div>
           <button type="button" class="btn primary block sd-go" disabled={!ready || busy} onClick={share}>{busy ? 'Sharing' : 'Share to your story'}</button></div></div>
     </Dialog>
   );
