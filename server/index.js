@@ -35,7 +35,7 @@ if (!fs.existsSync(path.join(DIST, 'index.html'))) { console.error('The web app 
 const loop = (a) => a === '127.0.0.1' || a === '::1' || a === '::ffff:127.0.0.1';
 function context(req) {
   const peer = req.socket.remoteAddress || '', h = req.headers;
-  const proxied = !!(h['x-forwarded-for'] || h['cf-connecting-ip']), trust = process.env.TRUST_PROXY === '1' || loop(peer);
+  const proxied = !!(h['x-forwarded-for'] || h['cf-connecting-ip']), trust = process.env.TRUST_PROXY === '1' || process.env.RENDER === 'true' || loop(peer);
   // The last address in the list is the one our own proxy added; earlier ones can be made up by the caller.
   const ip = trust && proxied ? String(h['cf-connecting-ip'] || h['x-forwarded-for'].split(',').pop()).trim().slice(0, 60) : peer;
   const secure = !!req.socket.encrypted || (trust && h['x-forwarded-proto'] === 'https');

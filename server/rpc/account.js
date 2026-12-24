@@ -99,8 +99,9 @@ export const open = {
     const who = uname(a.username);
     await limit('login:' + ctx.ip + ':' + who, 8, 600000);
     await limit('login:' + ctx.ip, 60, 600000);
-    const u = await one('select * from users where username = $1 or (email = $1 and email_ok) or num = $2', [who, who.replace(/[\s-]/g, '')]);
-    if (!(await checkPassword(a.password, u?.pass)) || !u) throw new AppError('unauthorized', 'Wrong username or password.');
+    let u = await one('select * from users where username = $1 or (email = $1 and email_ok) or num = $2', [who, who.replace(/[\s-]/g, '')]);
+    if (!u) { const same = await q('select * from users where lower(name) = lower($1) limit 2', [clean(a.username, 50, true)]); if (same.length === 1) u = same[0]; } // the name others see also works when only one person has it
+    if (!(await checkPassword(a.password, u?.pass)) || !u) throw new AppError('unauthorized', 'Wrong username or password. Accounts on the website and in the app on a computer are separate.');
     if (u.banned) throw forbidden('This account has been suspended.');
     await session(ctx, u.id);
     return { me: await meView(u.id) };

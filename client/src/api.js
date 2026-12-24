@@ -4,6 +4,7 @@ import { kv, wipe } from './lib/kv.js';
 
 export class ApiError extends Error { constructor(code, message, status) { super(message); this.code = code; this.status = status; } }
 const OPEN = new Set(['login', 'signup', 'ping', 'forgot', 'resetPassword', 'verifyEmail']);
+const WAKE = 'The server is waking up. Wait a minute and try again.';
 const OFF = 'You are offline. Check your connection and try again.';
 
 export async function call(method, args = {}) {
@@ -12,8 +13,8 @@ export async function call(method, args = {}) {
   let j = null; try { j = await r.json(); } catch {}
   if (!j || !j.ok) {
     const e = (j && j.error) || {};
-    if (r.status === 401 && !OPEN.has(method)) bus.emit('expired');
-    if (!j && r.status >= 502) throw new ApiError('network', OFF);
+    if (j && r.status === 401 && !OPEN.has(method)) bus.emit('expired');
+    if (!j) throw new ApiError('network', WAKE); // not our server: a host that is waking up or restarting answered
     throw new ApiError(e.code || 'error', e.message || 'Something went wrong. Please try again.', r.status);
   }
   return j.data;
@@ -31,8 +32,8 @@ export function uploadFile(blob, { kind = 'image', w = 0, h: ht = 0, dur = 0, na
     x.onload = () => {
       let j = null; try { j = JSON.parse(x.responseText); } catch {}
       if (j && j.ok) return ok(j.data);
-      if (x.status === 401) bus.emit('expired');
-      no(new ApiError(j?.error?.code || (x.status >= 502 ? 'network' : 'error'), j?.error?.message || 'The upload failed. Please try again.'));
+      if (j && x.status === 401) bus.emit('expired');
+      no(new ApiError(j?.error?.code || (!j ? 'network' : 'error'), j?.error?.message || 'The upload failed. Please try again.'));
     };
     x.send(blob);
   });
@@ -51,8 +52,8 @@ export async function restoreSession() {
   const last = (() => { try { return JSON.parse(localStorage.getItem('bc.me')); } catch { return null; } })();
   if (!last) { try { app.me = await call('me'); } catch (e) { if (e.code !== 'unauthorized') throw e; } if (app.me) signedIn(app.me); return; }
   try { app.me = await call('me'); } catch (e) {
-    if (e.code === 'network') app.me = last; // open with saved chats while offline
-    else { app.me = null; forget(); return; }
+    if (e.code === 'unauthorized') { app.me = null; forget(); return; } // only the server itself can say that a person is signed out
+    app.me = last; // offline, waking up or busy: stay in, with the saved chats
   }
   signedIn(app.me);
 }
