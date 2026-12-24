@@ -1,0 +1,31 @@
+# Free online server on Render. Render makes the database and connects it, so there is no secret to copy.
+# The free database stops after 30 days: move the accounts with a full backup before that (Dashboard, Server).
+databases:
+  - name: blue-cench-db
+    plan: free
+    region: frankfurt
+    postgresMajorVersion: "16"
+    ipAllowList: []
+services:
+  - type: web
+    name: blue-cench
+    runtime: docker
+    plan: free
+    region: frankfurt
+    branch: main
+    autoDeployTrigger: "off"
+    healthCheckPath: /health
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: blue-cench-db
+          property: connectionString
+      - { key: CONTACT_EMAIL, sync: false }
+      - { key: SETUP_CODE, generateValue: true }
+      - { key: MEDIA_STORE, value: db }
+      - { key: MEDIA_DB_MB, value: "600" }
+      - { key: MAX_FILE_MB, value: "10" }
+      - { key: MAX_VIDEO_MB, value: "10" }
+      - { key: SAVE_HOURS, value: "1" }
+      - { key: DB_POOL, value: "5" }
+      - { key: STUN_URLS, value: "stun:stun.cloudflare.com:3478" }
